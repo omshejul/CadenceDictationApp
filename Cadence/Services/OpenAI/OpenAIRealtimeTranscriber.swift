@@ -6,12 +6,16 @@ actor OpenAIRealtimeTranscriber: Transcribing {
     private let credentialStore: any CredentialStoring
     private let urlSession: URLSession
     private var socket: URLSessionWebSocketTask?
+    private var connectionTask: Task<Void, Never>?
     private var receiveTask: Task<Void, Never>?
     private var reconnectTask: Task<Void, Never>?
     private var configuration: TranscriptionConfiguration?
     private var didCommit = false
     private var hasFinal = false
     private var bufferedChunks: [AudioChunk] = []
+    private var sentChunkCount = 0
+    private var isReady = false
+    private var connectionError: CadenceError?
     private var isReconnecting = false
 
     static let reconnectDelays: [Duration] = [
@@ -34,29 +38,44 @@ actor OpenAIRealtimeTranscriber: Transcribing {
         didCommit = false
         hasFinal = false
         bufferedChunks.removeAll(keepingCapacity: true)
-        try await connect(configuration: configuration, replayAudio: false)
+        sentChunkCount = 0
+        isReady = false
+        connectionError = nil
+        connectionTask = Task { [weak self] in
+            await self?.openInitialConnection(configuration)
+        }
     }
 
     func append(_ chunk: AudioChunk) async throws {
         guard chunk.sessionID == configuration?.sessionID, !didCommit else { return }
         bufferedChunks.append(chunk)
+        guard isReady else { return }
         let payload = AudioAppend(type: "input_audio_buffer.append", audio: chunk.pcm16.base64EncodedString())
         do {
             try await send(payload)
+            sentChunkCount = bufferedChunks.count
         } catch {
+            isReady = false
             beginReconnectIfAllowed()
         }
     }
 
     func commit() async throws {
         guard !didCommit else { return }
+        guard bufferedChunks.contains(where: { !$0.pcm16.isEmpty }) else {
+            throw CadenceError.cancelled
+        }
+        if let connectionTask { await connectionTask.value }
+        if let connectionError { throw connectionError }
         if let reconnectTask { await reconnectTask.value }
-        guard socket != nil else { throw CadenceError.offline }
+        guard socket != nil, isReady else { throw CadenceError.offline }
         didCommit = true
         try await send(EventType(type: "input_audio_buffer.commit"))
     }
 
     func cancel() async {
+        connectionTask?.cancel()
+        connectionTask = nil
         receiveTask?.cancel()
         receiveTask = nil
         reconnectTask?.cancel()
@@ -67,7 +86,25 @@ actor OpenAIRealtimeTranscriber: Transcribing {
         didCommit = false
         hasFinal = false
         bufferedChunks.removeAll(keepingCapacity: false)
+        sentChunkCount = 0
+        isReady = false
+        connectionError = nil
         isReconnecting = false
+    }
+
+    private func openInitialConnection(_ configuration: TranscriptionConfiguration) async {
+        do {
+            try await connect(configuration: configuration, replayAudio: false)
+        } catch is CancellationError {
+            return
+        } catch let error as CadenceError {
+            connectionError = error
+            continuation.yield(.failed(configuration.sessionID, error))
+        } catch {
+            let failure = CadenceError.providerUnavailable
+            connectionError = failure
+            continuation.yield(.failed(configuration.sessionID, failure))
+        }
     }
 
     private func connect(configuration: TranscriptionConfiguration, replayAudio: Bool) async throws {
@@ -89,13 +126,21 @@ actor OpenAIRealtimeTranscriber: Transcribing {
         socket.resume()
         try await sendSessionUpdate(configuration)
         if replayAudio {
-            for chunk in bufferedChunks {
-                try await send(
-                    AudioAppend(type: "input_audio_buffer.append", audio: chunk.pcm16.base64EncodedString()))
-            }
+            sentChunkCount = 0
         }
+        try await flushBufferedAudio()
+        isReady = true
         continuation.yield(.connected(configuration.sessionID))
         receiveTask = Task { [weak self] in await self?.receiveLoop() }
+    }
+
+    private func flushBufferedAudio() async throws {
+        while sentChunkCount < bufferedChunks.count {
+            let chunk = bufferedChunks[sentChunkCount]
+            try await send(
+                AudioAppend(type: "input_audio_buffer.append", audio: chunk.pcm16.base64EncodedString()))
+            sentChunkCount += 1
+        }
     }
 
     private func sendSessionUpdate(_ configuration: TranscriptionConfiguration) async throws {
@@ -157,6 +202,7 @@ actor OpenAIRealtimeTranscriber: Transcribing {
             }
             return
         }
+        isReady = false
         isReconnecting = true
         reconnectTask = Task { [weak self] in await self?.reconnect(configuration: configuration) }
     }
@@ -189,7 +235,11 @@ actor OpenAIRealtimeTranscriber: Transcribing {
         case "conversation.item.input_audio_transcription.completed":
             return .final(sessionID, itemID: envelope.itemID ?? "unknown", text: envelope.transcript ?? "")
         case "error":
-            return .failed(sessionID, .transcriptionFailed(code: envelope.error?.code ?? "PROVIDER"))
+            let code = envelope.error?.code ?? "PROVIDER"
+            return .failed(
+                sessionID,
+                code == "input_audio_buffer_commit_empty"
+                    ? .cancelled : .transcriptionFailed(code: code))
         default:
             return nil
         }

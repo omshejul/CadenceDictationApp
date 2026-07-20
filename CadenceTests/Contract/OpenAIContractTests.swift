@@ -40,6 +40,15 @@ final class OpenAIContractTests: XCTestCase {
             .itemCreated(id, itemID: "b", previousItemID: "a"))
     }
 
+    func testFR003TreatsEmptyAudioCommitAsQuietCancellation() {
+        let id = SessionID()
+        let data = Data(
+            #"{"type":"error","error":{"code":"input_audio_buffer_commit_empty"}}"#.utf8)
+        XCTAssertEqual(
+            OpenAIRealtimeTranscriber.parseEvent(data, sessionID: id),
+            .failed(id, .cancelled))
+    }
+
     func testFR004ParsesAllResponseOutputTextParts() throws {
         let data = Data(
             #"{"output":[{"type":"reasoning","content":[]},{"type":"message","content":[{"type":"output_text","text":"Hello "},{"type":"output_text","text":"world"}]}]}"#

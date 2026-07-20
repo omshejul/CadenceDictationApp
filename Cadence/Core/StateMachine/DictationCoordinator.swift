@@ -1,6 +1,8 @@
 import Foundation
 
 actor DictationCoordinator {
+    static let commitFinalTimeout: Duration = .seconds(10)
+
     private let audio: any AudioCapturing
     private let transcriber: any Transcribing
     private let cleaner: any CleaningUp
@@ -9,20 +11,21 @@ actor DictationCoordinator {
     private let history: any HistoryPersisting
     private let recovery: any RecoveryPersisting
     private let clock = ContinuousClock()
-    private var originalFocus = FocusSnapshot.unavailable
-    private var activeSession: DictationSession?
+
+    private var session: ActiveSession?
+    private var transcript = TranscriptBuffer()
+    private var completedSessionID: SessionID?
     private var eventTask: Task<Void, Never>?
     private var chunkTask: Task<Void, Never>?
-    private var finalByItem: [String: String] = [:]
-    private var partialByItem: [String: String] = [:]
-    private var itemOrder: [String] = []
     private var finalizeTask: Task<Void, Never>?
-    private var insertedSessionIDs: Set<SessionID> = []
-    private var activeCleanupMode = CleanupMode.balanced
-    private var stopRequestedAt: Date?
-    static let commitFinalTimeout: Duration = .seconds(10)
+    private var audioChunkCount = 0
+    private var audioByteCount = 0
+
     private(set) var state: DictationState = .idle
-    private(set) var partialTranscript = ""
+    var partialTranscript: String { transcript.preview }
+    var recordingMetrics: RecordingMetrics {
+        RecordingMetrics(chunks: audioChunkCount, bytes: audioByteCount)
+    }
 
     init(
         audio: any AudioCapturing,
@@ -42,41 +45,45 @@ actor DictationCoordinator {
         self.recovery = recovery
     }
 
+    deinit {
+        eventTask?.cancel()
+        chunkTask?.cancel()
+        finalizeTask?.cancel()
+    }
+
     func start(language: String = "en", cleanupMode: CleanupMode = .balanced, deviceID: String? = nil) async {
         guard state == .idle else { return }
+        observeChunksIfNeeded()
+        observeEventsIfNeeded()
+
         let id = SessionID()
-        activeCleanupMode = cleanupMode
-        stopRequestedAt = nil
-        partialTranscript = ""
-        itemOrder.removeAll(keepingCapacity: true)
+        transcript.reset()
+        audioChunkCount = 0
+        audioByteCount = 0
+        completedSessionID = nil
         state = .preparing(id)
-        originalFocus = await context.snapshot()
-        activeSession = DictationSession(
-            id: id.rawValue,
-            createdAt: Date(),
-            completedAt: nil,
-            durationSeconds: 0,
-            language: language,
-            appCategory: originalFocus.category,
-            bundleID: originalFocus.bundleID,
-            rawText: nil,
-            finalText: nil,
-            insertionStrategy: nil,
-            status: "preparing",
-            errorCode: nil,
-            endToInsertMilliseconds: nil
-        )
+        let focus = await context.snapshot()
+        guard case .preparing(let current) = state, current == id else { return }
+        session = ActiveSession(id: id, language: language, cleanupMode: cleanupMode, focus: focus)
+
         do {
             try await transcriber.startSession(
-                configuration: TranscriptionConfiguration(sessionID: id, language: language, delay: .medium)
-            )
+                configuration: TranscriptionConfiguration(
+                    sessionID: id, language: language, delay: .medium))
             try await audio.start(sessionID: id, deviceID: deviceID)
+            guard case .preparing(let current) = state, current == id else {
+                await audio.stop()
+                await transcriber.cancel()
+                return
+            }
             state = .listening(id, startedAt: clock.now)
-            observeChunks(for: id)
-            observeEvents(for: id)
         } catch let error as CadenceError {
+            await audio.stop()
+            await transcriber.cancel()
             state = .fatalFailure(id, error)
         } catch {
+            await audio.stop()
+            await transcriber.cancel()
             state = .fatalFailure(id, .transcriptionFailed(code: "START"))
         }
     }
@@ -84,28 +91,23 @@ actor DictationCoordinator {
     func stop() async {
         guard case .listening(let id, _) = state else { return }
         state = .committing(id)
-        stopRequestedAt = Date()
+        session?.stopRequestedAt = Date()
         await audio.stop()
-        chunkTask?.cancel()
         do {
             try await transcriber.commit()
-            finalizeTask?.cancel()
-            finalizeTask = Task {
-                try? await Task.sleep(for: Self.commitFinalTimeout)
-                guard !Task.isCancelled else { return }
-                await self.commitTimedOut(id: id)
-            }
+            scheduleFinalTimeout(for: id)
+        } catch CadenceError.cancelled {
+            await finishEmptySession(id: id)
         } catch {
-            await recover(id: id, text: assembledBestEffort(), reason: .networkFailure)
+            await recover(id: id, text: transcript.bestEffort, reason: .networkFailure)
         }
     }
 
     func cancel() async {
-        let completedText = assembledFinal()
         let id = state.sessionID
-        eventTask?.cancel()
-        chunkTask?.cancel()
+        let completedText = transcript.final
         finalizeTask?.cancel()
+        finalizeTask = nil
         await audio.stop()
         await transcriber.cancel()
         if let id, !completedText.isEmpty {
@@ -115,138 +117,146 @@ actor DictationCoordinator {
         }
     }
 
-    func reset() {
+    func reset() async {
         guard !state.isActive else { return }
+        finalizeTask?.cancel()
+        finalizeTask = nil
         state = .idle
-        activeSession = nil
-        finalByItem.removeAll()
-        partialByItem.removeAll()
-        itemOrder.removeAll()
-        partialTranscript = ""
+        session = nil
+        transcript.reset()
+        completedSessionID = nil
     }
 
-    private func observeChunks(for id: SessionID) {
-        chunkTask = Task { [audio, transcriber] in
+    private func observeChunksIfNeeded() {
+        guard chunkTask == nil else { return }
+        chunkTask = Task { [weak self, audio] in
             do {
                 for try await chunk in audio.chunks {
-                    guard !Task.isCancelled, chunk.sessionID == id else { continue }
-                    try await transcriber.append(chunk)
+                    guard !Task.isCancelled, let self else { return }
+                    try await self.forward(chunk, sessionID: chunk.sessionID)
                 }
             } catch {
-                await self.handleStreamFailure(id: id, code: "AUDIO")
+                guard !Task.isCancelled, let self else { return }
+                await self.audioStreamFailed()
             }
         }
     }
 
-    private func observeEvents(for id: SessionID) {
-        eventTask = Task { [transcriber] in
+    private func forward(_ chunk: AudioChunk, sessionID: SessionID) async throws {
+        guard state.sessionID == sessionID else { return }
+        audioChunkCount += 1
+        audioByteCount += chunk.pcm16.count
+        try await transcriber.append(chunk)
+    }
+
+    private func observeEventsIfNeeded() {
+        guard eventTask == nil else { return }
+        eventTask = Task { [weak self, transcriber] in
             do {
                 for try await event in transcriber.events {
-                    guard !Task.isCancelled else { return }
-                    await self.handle(event, expected: id)
+                    guard !Task.isCancelled, let self else { return }
+                    await self.handle(event)
                 }
             } catch {
-                await self.handleStreamFailure(id: id, code: "STREAM")
+                guard !Task.isCancelled, let self else { return }
+                await self.eventStreamFailed()
             }
         }
     }
 
-    private func handle(_ event: TranscriptionEvent, expected id: SessionID) async {
-        guard event.sessionID == id, state.sessionID == id else { return }
+    private func handle(_ event: TranscriptionEvent) async {
+        let id = event.sessionID
+        guard state.sessionID == id else { return }
         switch event {
         case .connected:
-            return
+            break
         case .itemCreated(_, let itemID, let previousItemID):
-            recordItem(itemID, after: previousItemID)
+            transcript.record(itemID, after: previousItemID)
         case .partial(_, let itemID, let text):
-            recordItem(itemID, after: nil)
-            partialByItem[itemID, default: ""] += text
-            partialTranscript = orderedKeys(for: partialByItem).compactMap { partialByItem[$0] }.joined(
-                separator: " ")
+            transcript.appendPartial(text, itemID: itemID)
         case .final(_, let itemID, let text):
-            recordItem(itemID, after: nil)
-            finalByItem[itemID] = text
-            partialByItem.removeValue(forKey: itemID)
-            partialTranscript = orderedKeys(for: finalByItem).compactMap { finalByItem[$0] }.joined(
-                separator: " ")
-            if case .committing = state {
-                finalizeTask?.cancel()
-                finalizeTask = Task {
-                    try? await Task.sleep(for: .milliseconds(150))
-                    guard !Task.isCancelled else { return }
-                    await self.finalize(id: id)
-                }
-            }
+            transcript.setFinal(text, itemID: itemID)
+            if case .committing = state { scheduleFinalize(for: id) }
         case .failed(_, let error):
-            let text = assembledFinal()
-            if text.isEmpty {
+            if error == .cancelled, transcript.bestEffort.trimmed.isEmpty {
+                await finishEmptySession(id: id)
+                return
+            }
+            if transcript.final.isEmpty {
                 state = .fatalFailure(id, error)
             } else {
-                await recover(id: id, text: text, reason: .networkFailure)
+                await recover(id: id, text: transcript.final, reason: .networkFailure)
             }
+        }
+    }
+
+    private func scheduleFinalize(for id: SessionID) {
+        finalizeTask?.cancel()
+        finalizeTask = Task {
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled else { return }
+            await self.finalize(id: id)
+        }
+    }
+
+    private func scheduleFinalTimeout(for id: SessionID) {
+        finalizeTask?.cancel()
+        finalizeTask = Task {
+            try? await Task.sleep(for: Self.commitFinalTimeout)
+            guard !Task.isCancelled else { return }
+            await self.commitTimedOut(id: id)
         }
     }
 
     private func finalize(id: SessionID) async {
-        guard !insertedSessionIDs.contains(id) else { return }
-        let raw = assembledFinal().trimmingCharacters(in: .whitespacesAndNewlines)
+        guard completedSessionID != id, var session, session.id == id else { return }
+        let raw = transcript.final.trimmed
         guard !raw.isEmpty else {
-            state = .fatalFailure(id, .transcriptionFailed(code: "EMPTY"))
+            await finishEmptySession(id: id)
             return
         }
+
         state = .cleaning(id, raw: raw)
         let cleaned: CleanupResult
         do {
             cleaned = try await cleaner.clean(
                 CleanupRequest(
                     sessionID: id,
-                    mode: activeCleanupMode,
+                    mode: session.cleanupMode,
                     transcript: raw,
-                    language: activeSession?.language ?? "en",
-                    appCategory: originalFocus.category,
-                    bundleID: originalFocus.bundleID,
-                    beforeCursor: originalFocus.beforeCursor,
-                    afterCursor: originalFocus.afterCursor,
-                    style: .neutral
-                )
-            )
+                    language: session.record.language,
+                    appCategory: session.focus.category,
+                    bundleID: session.focus.bundleID,
+                    beforeCursor: session.focus.beforeCursor,
+                    afterCursor: session.focus.afterCursor,
+                    style: .neutral))
         } catch {
             cleaned = CleanupResult(text: raw, usedFallback: true, promptVersion: "local-fallback")
         }
+
         state = .inserting(id, final: cleaned.text)
         let result = await inserter.insert(
             InsertionRequest(
                 insertionID: UUID(),
                 sessionID: id,
                 text: cleaned.text,
-                originalFocus: originalFocus,
-                allowsSelectionReplacement: false
-            )
-        )
-        guard !insertedSessionIDs.contains(id) else { return }
-        insertedSessionIDs.insert(id)
-        var session = activeSession
+                originalFocus: session.focus,
+                allowsSelectionReplacement: false))
+        guard completedSessionID != id else { return }
+        completedSessionID = id
+
         let completedAt = Date()
-        session?.completedAt = completedAt
-        if let createdAt = session?.createdAt {
-            session?.durationSeconds = max(0, completedAt.timeIntervalSince(createdAt))
-        }
-        if let stopRequestedAt {
-            session?.endToInsertMilliseconds = max(
-                0, Int(completedAt.timeIntervalSince(stopRequestedAt) * 1_000))
-        }
-        session?.rawText = raw
-        session?.finalText = cleaned.text
-        session?.insertionStrategy = result.strategy
-        session?.status = result.confirmed ? "inserted" : "recoverable"
-        if let session {
-            try? await history.save(session)
-            try? await history.enforceRetention(now: completedAt)
-        }
+        session.complete(
+            at: completedAt, raw: raw, final: cleaned.text, insertionResult: result)
+        try? await history.save(session.record)
+        try? await history.enforceRetention(now: completedAt)
+
         if result.confirmed {
-            state = .succeeded(id, wordCount: cleaned.text.split(whereSeparator: { $0.isWhitespace }).count)
+            state = .succeeded(id, wordCount: cleaned.text.split(whereSeparator: \.isWhitespace).count)
         } else {
-            await recover(id: id, text: cleaned.text, reason: result.recoveryReason ?? .insertionUnconfirmed)
+            await recover(
+                id: id, text: cleaned.text,
+                reason: result.recoveryReason ?? .insertionUnconfirmed)
         }
     }
 
@@ -255,31 +265,106 @@ actor DictationCoordinator {
             state = .fatalFailure(id, .transcriptionFailed(code: "NO-RECOVERY"))
             return
         }
-        let item = RecoveryItem(
-            id: UUID(),
-            sessionID: id,
-            text: text,
-            createdAt: Date(),
-            expiresAt: Date().addingTimeInterval(86_400),
-            retryCount: 0,
-            reason: reason
-        )
-        try? await recovery.save(item)
+        try? await recovery.save(
+            RecoveryItem(
+                id: UUID(), sessionID: id, text: text, createdAt: Date(),
+                expiresAt: Date().addingTimeInterval(86_400), retryCount: 0, reason: reason))
         state = .recoverableFailure(id, reason)
     }
 
-    private func assembledFinal() -> String {
-        orderedKeys(for: finalByItem).compactMap { finalByItem[$0] }.joined(separator: " ")
+    private func commitTimedOut(id: SessionID) async {
+        guard case .committing(let current) = state, current == id else { return }
+        guard !transcript.bestEffort.trimmed.isEmpty else {
+            await finishEmptySession(id: id)
+            return
+        }
+        await recover(id: id, text: transcript.bestEffort, reason: .networkFailure)
     }
 
-    private func assembledBestEffort() -> String {
-        let completed = assembledFinal()
-        if !completed.isEmpty { return completed }
-        return orderedKeys(for: partialByItem).compactMap { partialByItem[$0] }.joined(separator: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+    private func finishEmptySession(id: SessionID) async {
+        await audio.stop()
+        finalizeTask?.cancel()
+        finalizeTask = nil
+        await transcriber.cancel()
+        state = .noSpeech(id)
+        session = nil
+        transcript.reset()
+        completedSessionID = nil
     }
 
-    private func recordItem(_ itemID: String, after previousItemID: String?) {
+    private func eventStreamFailed() async {
+        guard let id = state.sessionID else { return }
+        await streamFailed(sessionID: id, code: "STREAM")
+    }
+
+    private func audioStreamFailed() async {
+        chunkTask = nil
+        guard let id = state.sessionID else { return }
+        await streamFailed(sessionID: id, code: "AUDIO")
+    }
+
+    private func streamFailed(sessionID id: SessionID, code: String) async {
+        guard state.sessionID == id else { return }
+        await audio.stop()
+        if transcript.bestEffort.isEmpty {
+            state = .fatalFailure(id, .transcriptionFailed(code: code))
+        } else {
+            await recover(id: id, text: transcript.bestEffort, reason: .networkFailure)
+        }
+    }
+}
+
+private struct ActiveSession {
+    let id: SessionID
+    let focus: FocusSnapshot
+    let cleanupMode: CleanupMode
+    var record: DictationSession
+    var stopRequestedAt: Date?
+
+    init(id: SessionID, language: String, cleanupMode: CleanupMode, focus: FocusSnapshot) {
+        self.id = id
+        self.focus = focus
+        self.cleanupMode = cleanupMode
+        record = DictationSession(
+            id: id.rawValue, createdAt: Date(), completedAt: nil, durationSeconds: 0,
+            language: language, appCategory: focus.category, bundleID: focus.bundleID,
+            rawText: nil, finalText: nil, insertionStrategy: nil, status: "preparing",
+            errorCode: nil, endToInsertMilliseconds: nil)
+    }
+
+    mutating func complete(
+        at date: Date, raw: String, final: String, insertionResult: InsertionResult
+    ) {
+        record.completedAt = date
+        record.durationSeconds = max(0, date.timeIntervalSince(record.createdAt))
+        if let stopRequestedAt {
+            record.endToInsertMilliseconds = max(0, Int(date.timeIntervalSince(stopRequestedAt) * 1_000))
+        }
+        record.rawText = raw
+        record.finalText = final
+        record.insertionStrategy = insertionResult.strategy
+        record.status = insertionResult.confirmed ? "inserted" : "recoverable"
+    }
+}
+
+private struct TranscriptBuffer {
+    private var itemOrder: [String] = []
+    private var partialByItem: [String: String] = [:]
+    private var finalByItem: [String: String] = [:]
+
+    private(set) var preview = ""
+    var final: String { joined(finalByItem) }
+    var partial: String { joined(partialByItem).trimmed }
+    var bestEffort: String { final.isEmpty ? partial : final }
+
+    mutating func reset() {
+        itemOrder.removeAll(keepingCapacity: true)
+        partialByItem.removeAll(keepingCapacity: true)
+        finalByItem.removeAll(keepingCapacity: true)
+        preview = ""
+    }
+
+    mutating func record(_ itemID: String, after previousItemID: String?) {
         guard !itemOrder.contains(itemID) else { return }
         if let previousItemID, let index = itemOrder.firstIndex(of: previousItemID) {
             itemOrder.insert(itemID, at: index + 1)
@@ -288,34 +373,23 @@ actor DictationCoordinator {
         }
     }
 
-    private func orderedKeys<T>(for values: [String: T]) -> [String] {
+    mutating func appendPartial(_ text: String, itemID: String) {
+        record(itemID, after: nil)
+        partialByItem[itemID, default: ""] += text
+        preview = joined(partialByItem)
+    }
+
+    mutating func setFinal(_ text: String, itemID: String) {
+        record(itemID, after: nil)
+        finalByItem[itemID] = text
+        partialByItem.removeValue(forKey: itemID)
+        preview = joined(finalByItem)
+    }
+
+    private func joined(_ values: [String: String]) -> String {
         let known = itemOrder.filter { values[$0] != nil }
-        return known + values.keys.filter { !known.contains($0) }.sorted()
-    }
-
-    private func commitTimedOut(id: SessionID) async {
-        guard case .committing(let current) = state, current == id else { return }
-        await recover(id: id, text: assembledBestEffort(), reason: .networkFailure)
-    }
-
-    private func handleStreamFailure(id: SessionID, code: String) async {
-        guard state.sessionID == id else { return }
-        await audio.stop()
-        let text = assembledBestEffort()
-        if text.isEmpty {
-            state = .fatalFailure(id, .transcriptionFailed(code: code))
-        } else {
-            await recover(id: id, text: text, reason: .networkFailure)
-        }
-    }
-}
-
-extension DictationState {
-    fileprivate var isActive: Bool {
-        switch self {
-        case .preparing, .listening, .committing, .cleaning, .inserting: true
-        default: false
-        }
+        let unknown = values.keys.filter { !known.contains($0) }.sorted()
+        return (known + unknown).compactMap { values[$0] }.joined(separator: " ")
     }
 }
 

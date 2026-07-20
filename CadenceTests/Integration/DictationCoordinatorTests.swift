@@ -78,11 +78,95 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(DictationCoordinator.commitFinalTimeout, .seconds(10))
     }
 
+    func testFR003EmptyAudioCommitShowsNoSpeechWithoutRecovery() async throws {
+        let recovery = MemoryRecoveryStore()
+        let coordinator = DictationCoordinator(
+            audio: FakeAudio(), transcriber: EmptyCommitTranscriber(), cleaner: FakeCleaner(),
+            context: FakeContext(), inserter: FakeInserter(confirmed: true),
+            history: MemoryHistoryStore(), recovery: recovery)
+
+        await coordinator.start()
+        await coordinator.stop()
+        for _ in 0..<50 {
+            if case .noSpeech = await coordinator.state { break }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+
+        let state = await coordinator.state
+        let recovered = try await recovery.pending(now: Date())
+        guard case .noSpeech = state else { return XCTFail("Expected no-speech feedback") }
+        XCTAssertTrue(recovered.isEmpty)
+    }
+
+    func testFR003ConsecutiveSessionsReuseOneStreamObserver() async throws {
+        let transcriber = FakeTranscriber(finalText: "hello cadence")
+        let inserter = FakeInserter(confirmed: true)
+        let coordinator = DictationCoordinator(
+            audio: FakeAudio(), transcriber: transcriber, cleaner: FakeCleaner(), context: FakeContext(),
+            inserter: inserter, history: MemoryHistoryStore(), recovery: MemoryRecoveryStore()
+        )
+
+        for _ in 0..<2 {
+            await coordinator.start()
+            guard case .listening = await coordinator.state else {
+                return XCTFail("Expected listening")
+            }
+            await coordinator.stop()
+            guard case .succeeded = await waitForTerminal(coordinator) else {
+                return XCTFail("Expected success")
+            }
+            await coordinator.reset()
+        }
+
+        let insertCount = await inserter.insertCount
+        XCTAssertEqual(insertCount, 2)
+    }
+
+    func testFR003ConsecutiveSessionsKeepReceivingAudioChunks() async throws {
+        let audio = EmittingAudio()
+        let coordinator = DictationCoordinator(
+            audio: audio, transcriber: FakeTranscriber(finalText: "hello cadence"),
+            cleaner: FakeCleaner(), context: FakeContext(), inserter: FakeInserter(confirmed: true),
+            history: MemoryHistoryStore(), recovery: MemoryRecoveryStore())
+
+        for _ in 0..<3 {
+            await coordinator.start()
+            for _ in 0..<50 {
+                let metrics = await coordinator.recordingMetrics
+                if metrics.chunks > 0 { break }
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            let metrics = await coordinator.recordingMetrics
+            XCTAssertEqual(metrics.chunks, 1)
+            await coordinator.stop()
+            guard case .succeeded = await waitForTerminal(coordinator) else {
+                return XCTFail("Expected success")
+            }
+            await coordinator.reset()
+        }
+    }
+
+    func testFR001ConcurrentStartsCreateOnlyOneSession() async throws {
+        let transcriber = FakeTranscriber(finalText: "hello cadence")
+        let coordinator = DictationCoordinator(
+            audio: FakeAudio(), transcriber: transcriber, cleaner: FakeCleaner(),
+            context: SlowContext(), inserter: FakeInserter(confirmed: true),
+            history: MemoryHistoryStore(), recovery: MemoryRecoveryStore())
+
+        async let first: Void = coordinator.start()
+        try await Task.sleep(for: .milliseconds(1))
+        async let second: Void = coordinator.start()
+        _ = await (first, second)
+
+        let startCount = await transcriber.startCount
+        XCTAssertEqual(startCount, 1)
+    }
+
     private func waitForTerminal(_ coordinator: DictationCoordinator) async -> DictationState {
         for _ in 0..<100 {
             let state = await coordinator.state
             switch state {
-            case .succeeded, .recoverableFailure, .fatalFailure: return state
+            case .noSpeech, .succeeded, .recoverableFailure, .fatalFailure: return state
             default: try? await Task.sleep(for: .milliseconds(10))
             }
         }
@@ -104,11 +188,33 @@ private final class FakeAudio: @unchecked Sendable, AudioCapturing {
     func stop() async {}
 }
 
+private final class EmittingAudio: @unchecked Sendable, AudioCapturing {
+    let levels: AsyncStream<AudioLevel>
+    let chunks: AsyncThrowingStream<AudioChunk, Error>
+    private let continuation: AsyncThrowingStream<AudioChunk, Error>.Continuation
+
+    init() {
+        levels = AsyncStream { $0.finish() }
+        let stream = AsyncThrowingStream<AudioChunk, Error>.makeStream()
+        chunks = stream.stream
+        continuation = stream.continuation
+    }
+
+    func start(sessionID: SessionID, deviceID: String?) async throws {
+        _ = deviceID
+        continuation.yield(
+            AudioChunk(sessionID: sessionID, sequence: 1, pcm16: Data(repeating: 1, count: 32)))
+    }
+
+    func stop() async {}
+}
+
 private actor FakeTranscriber: Transcribing {
     nonisolated let events: AsyncThrowingStream<TranscriptionEvent, Error>
     private let continuation: AsyncThrowingStream<TranscriptionEvent, Error>.Continuation
     private let finalItems: [(String, String)]
     private var sessionID: SessionID?
+    private(set) var startCount = 0
     init(finalText: String) {
         let stream = AsyncThrowingStream<TranscriptionEvent, Error>.makeStream()
         events = stream.stream
@@ -122,6 +228,7 @@ private actor FakeTranscriber: Transcribing {
         self.finalItems = finalItems
     }
     func startSession(configuration: TranscriptionConfiguration) async throws {
+        startCount += 1
         sessionID = configuration.sessionID
     }
     func append(_ chunk: AudioChunk) async throws { _ = chunk }
@@ -139,6 +246,13 @@ private actor FakeTranscriber: Transcribing {
         }
     }
     func cancel() async {}
+}
+
+private actor SlowContext: ContextReading {
+    func snapshot() async -> FocusSnapshot {
+        try? await Task.sleep(for: .milliseconds(30))
+        return .unavailable
+    }
 }
 
 private actor DeltaTranscriber: Transcribing {
@@ -163,6 +277,30 @@ private actor DeltaTranscriber: Transcribing {
             continuation.yield(.final(sessionID, itemID: "a", text: "Hello"))
         }
     }
+    func cancel() async {}
+}
+
+private actor EmptyCommitTranscriber: Transcribing {
+    nonisolated let events: AsyncThrowingStream<TranscriptionEvent, Error>
+    private let continuation: AsyncThrowingStream<TranscriptionEvent, Error>.Continuation
+    private var sessionID: SessionID?
+
+    init() {
+        let stream = AsyncThrowingStream<TranscriptionEvent, Error>.makeStream()
+        events = stream.stream
+        continuation = stream.continuation
+    }
+
+    func startSession(configuration: TranscriptionConfiguration) async throws {
+        sessionID = configuration.sessionID
+    }
+
+    func append(_ chunk: AudioChunk) async throws { _ = chunk }
+
+    func commit() async throws {
+        if let sessionID { continuation.yield(.failed(sessionID, .cancelled)) }
+    }
+
     func cancel() async {}
 }
 
