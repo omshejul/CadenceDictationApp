@@ -122,10 +122,9 @@ final class AccessibilityInsertionVerificationTests: XCTestCase {
 
     func testUsesProcessFallbackWhenTheInitialFocusedElementWasUnavailable() async {
         let initial = FocusSnapshot(
-            processID: 42, bundleID: "com.openai.codex", appName: "Codex",
-            elementIdentifier: nil, role: nil, subrole: nil, selection: nil,
-            beforeCursor: "", afterCursor: "", nearbyTextHash: nil,
-            clipboardChangeCount: 0, isSecure: false, category: .aiPrompting)
+            processID: 42, bundleID: "com.openai.codex", elementIdentifier: nil,
+            selection: nil, beforeCursor: "", afterCursor: "", isSecure: false,
+            category: .aiPrompting)
         let restored = focus(processID: 42, bundleID: "com.openai.codex", element: "editor")
         let context = SequencedInsertionContext([restored])
         let recorder = InsertionFocusRecorder()
@@ -154,10 +153,9 @@ final class AccessibilityInsertionVerificationTests: XCTestCase {
         processID: Int32, bundleID: String, element: String
     ) -> FocusSnapshot {
         FocusSnapshot(
-            processID: processID, bundleID: bundleID, appName: bundleID,
-            elementIdentifier: element, role: "AXTextArea", subrole: nil,
+            processID: processID, bundleID: bundleID, elementIdentifier: element,
             selection: TextRange(location: 0, length: 0), beforeCursor: "", afterCursor: "",
-            nearbyTextHash: nil, clipboardChangeCount: 0, isSecure: false, category: .other)
+            isSecure: false, category: .other)
     }
 }
 

@@ -167,10 +167,9 @@ final class DictationCoordinatorTests: XCTestCase {
 
     func testRetriesTransientlyUnavailableInsertionTargetBeforeShowingPreparingState() async {
         let target = FocusSnapshot(
-            processID: 42, bundleID: "com.openai.codex", appName: "Codex",
-            elementIdentifier: "composer", role: "AXTextArea", subrole: nil,
+            processID: 42, bundleID: "com.openai.codex", elementIdentifier: "composer",
             selection: TextRange(location: 0, length: 0), beforeCursor: "", afterCursor: "",
-            nearbyTextHash: nil, clipboardChangeCount: 0, isSecure: false, category: .aiPrompting)
+            isSecure: false, category: .aiPrompting)
         let context = TransientFocusContext(target: target)
         let inserter = FocusCapturingInserter()
         let coordinator = DictationCoordinator(

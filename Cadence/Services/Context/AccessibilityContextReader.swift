@@ -15,18 +15,16 @@ actor AccessibilityContextReader: ContextReading {
     func setContextEnabled(_ enabled: Bool) { contextEnabled = enabled }
 
     func snapshot() async -> FocusSnapshot {
-        let changeCount = await MainActor.run { NSPasteboard.general.changeCount }
         let system = AXUIElementCreateSystemWide()
         guard let app: AXUIElement = copyAttribute(system, kAXFocusedApplicationAttribute),
             let element: AXUIElement = copyAttribute(app, kAXFocusedUIElementAttribute)
         else {
-            return await unavailable(changeCount: changeCount)
+            return await unavailable()
         }
         var pid: pid_t = 0
         AXUIElementGetPid(app, &pid)
         let running = await MainActor.run { NSRunningApplication(processIdentifier: pid) }
         let bundleID = running?.bundleIdentifier
-        let appName = running?.localizedName
         let role: String? = copyAttribute(element, kAXRoleAttribute)
         let subrole: String? = copyAttribute(element, kAXSubroleAttribute)
         let secure =
@@ -49,15 +47,10 @@ actor AccessibilityContextReader: ContextReading {
         return FocusSnapshot(
             processID: Int32(pid),
             bundleID: bundleID,
-            appName: appName,
             elementIdentifier: identifier ?? "pid:\(pid):\(role ?? "unknown")",
-            role: role,
-            subrole: subrole,
             selection: selectedRange,
             beforeCursor: before,
             afterCursor: after,
-            nearbyTextHash: blocked ? nil : String((before + "|" + after).hashValue, radix: 16),
-            clipboardChangeCount: changeCount,
             isSecure: secure,
             category: Self.category(for: bundleID)
         )
@@ -76,20 +69,15 @@ actor AccessibilityContextReader: ContextReading {
         return .other
     }
 
-    private func unavailable(changeCount: Int) async -> FocusSnapshot {
+    private func unavailable() async -> FocusSnapshot {
         let application = await MainActor.run { NSWorkspace.shared.frontmostApplication }
         return FocusSnapshot(
             processID: application.map { Int32($0.processIdentifier) },
             bundleID: application?.bundleIdentifier,
-            appName: application?.localizedName,
             elementIdentifier: nil,
-            role: nil,
-            subrole: nil,
             selection: nil,
             beforeCursor: "",
             afterCursor: "",
-            nearbyTextHash: nil,
-            clipboardChangeCount: changeCount,
             isSecure: false,
             category: .other
         )

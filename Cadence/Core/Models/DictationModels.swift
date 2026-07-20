@@ -84,22 +84,16 @@ struct TextRange: Equatable, Codable, Sendable {
 struct FocusSnapshot: Equatable, Sendable {
     let processID: Int32?
     let bundleID: String?
-    let appName: String?
     let elementIdentifier: String?
-    let role: String?
-    let subrole: String?
     let selection: TextRange?
     let beforeCursor: String
     let afterCursor: String
-    let nearbyTextHash: String?
-    let clipboardChangeCount: Int
     let isSecure: Bool
     let category: AppCategory
 
     static let unavailable = FocusSnapshot(
-        processID: nil, bundleID: nil, appName: nil, elementIdentifier: nil, role: nil,
-        subrole: nil, selection: nil, beforeCursor: "", afterCursor: "", nearbyTextHash: nil,
-        clipboardChangeCount: 0, isSecure: false, category: .other)
+        processID: nil, bundleID: nil, elementIdentifier: nil, selection: nil,
+        beforeCursor: "", afterCursor: "", isSecure: false, category: .other)
 }
 
 struct CleanupStyle: Equatable, Sendable, Codable {

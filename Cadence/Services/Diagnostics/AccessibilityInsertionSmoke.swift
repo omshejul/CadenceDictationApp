@@ -13,8 +13,7 @@
             var lastFocus = ""
             for _ in 0..<50 {
                 let focus = await context.snapshot()
-                let description =
-                    "\(focus.bundleID ?? "none")|\(focus.role ?? "none")|\(focus.selection != nil)"
+                let description = "\(focus.bundleID ?? "none")|\(focus.selection != nil)"
                 if description != lastFocus {
                     record("focus=\(description)")
                     lastFocus = description
