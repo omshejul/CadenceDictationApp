@@ -7,7 +7,9 @@ final class CadenceUITests: XCTestCase {
         app.launchArguments.append("--ui-testing")
         app.launch()
         XCTAssertTrue(app.staticTexts["Home"].waitForExistence(timeout: 5))
-        app.staticTexts["History"].click()
+        let historySidebarItem = app.outlines["Sidebar"].staticTexts["History"]
+        XCTAssertTrue(historySidebarItem.waitForExistence(timeout: 2))
+        historySidebarItem.click()
         XCTAssertTrue(app.textFields["historySearch"].waitForExistence(timeout: 2))
     }
 }
