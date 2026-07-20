@@ -31,7 +31,7 @@ lint:
 run: build
 	@Scripts/run-dev.sh
 
-package: build
+package: bootstrap
 	@Scripts/package.sh
 
 clean:
