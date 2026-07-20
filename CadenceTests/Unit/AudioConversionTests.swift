@@ -45,7 +45,7 @@ final class AudioConversionTests: XCTestCase {
         let text = try XCTUnwrap(String(data: body, encoding: .utf8))
 
         XCTAssertTrue(text.contains("gpt-4o-transcribe"))
-        XCTAssertTrue(text.contains("chunking_strategy"))
+        XCTAssertFalse(text.contains("chunking_strategy"))
         XCTAssertTrue(text.contains("closest foreground speaker"))
         XCTAssertTrue(text.contains("Content-Type: audio/wav"))
         XCTAssertTrue(text.hasSuffix("--\(boundary)--\r\n"))

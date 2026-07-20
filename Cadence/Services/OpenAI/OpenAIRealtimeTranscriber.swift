@@ -28,7 +28,7 @@ actor OpenAIRealtimeTranscriber: Transcribing {
     static let connectionIntent = "transcription"
     static let transcriptionModel = "gpt-realtime-whisper"
     static let noiseReductionType = "far_field"
-    static let noisySpeechFallbackDelay: Duration = .seconds(2)
+    static let noisySpeechFallbackDelay: Duration = .seconds(1)
 
     init(credentialStore: any CredentialStoring, urlSession: URLSession = .shared) {
         self.credentialStore = credentialStore
@@ -255,15 +255,35 @@ actor OpenAIRealtimeTranscriber: Transcribing {
         guard !deliveredFinal, didCommit, let configuration else { return }
         let chunks = bufferedChunks
         let itemID = fallbackItemID ?? "noisy-speech-fallback"
-        let text =
-            (try? await noisySpeechFallback.transcribe(
-                chunks: chunks, language: configuration.language)) ?? ""
-        guard !Task.isCancelled, !deliveredFinal, self.configuration?.sessionID == configuration.sessionID
+        continuation.yield(.recovering(configuration.sessionID))
+        do {
+            let text = try await noisySpeechFallback.transcribe(
+                chunks: chunks, language: configuration.language)
+            guard
+                !Task.isCancelled, !deliveredFinal,
+                self.configuration?.sessionID == configuration.sessionID
+            else { return }
+            hasFinal = true
+            deliveredFinal = true
+            fallbackTask = nil
+            continuation.yield(.final(configuration.sessionID, itemID: itemID, text: text))
+        } catch let error as CadenceError {
+            failFallback(error, configuration: configuration)
+        } catch {
+            failFallback(.providerUnavailable, configuration: configuration)
+        }
+    }
+
+    private func failFallback(
+        _ error: CadenceError, configuration: TranscriptionConfiguration
+    ) {
+        guard
+            !Task.isCancelled, !deliveredFinal,
+            self.configuration?.sessionID == configuration.sessionID
         else { return }
-        hasFinal = true
         deliveredFinal = true
         fallbackTask = nil
-        continuation.yield(.final(configuration.sessionID, itemID: itemID, text: text))
+        continuation.yield(.failed(configuration.sessionID, error))
     }
 
     private func beginReconnectIfAllowed() {

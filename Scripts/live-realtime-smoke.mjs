@@ -112,7 +112,6 @@ try {
 
   const fallbackBody = new FormData();
   fallbackBody.append("model", "gpt-4o-transcribe");
-  fallbackBody.append("chunking_strategy", "auto");
   fallbackBody.append("language", "en");
   fallbackBody.append(
     "prompt",

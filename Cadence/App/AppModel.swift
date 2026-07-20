@@ -268,6 +268,7 @@ extension DictationState {
         case .preparing: "Starting microphone"
         case .listening: "Listening"
         case .committing: "Finishing transcript"
+        case .recovering: "Recovering speech"
         case .cleaning: "Cleaning up"
         case .inserting: "Inserting"
         case .noSpeech: "No speech detected"

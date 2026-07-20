@@ -2,6 +2,7 @@ import Foundation
 
 struct NoisySpeechFallbackTranscriber: Sendable {
     static let model = "gpt-4o-transcribe"
+    static let timeout: TimeInterval = 10
     static let foregroundPrompt =
         "Transcribe the closest foreground speaker. Ignore distant background conversations and café noise."
 
@@ -31,7 +32,7 @@ struct NoisySpeechFallbackTranscriber: Sendable {
         let boundary = "CadenceBoundary\(UUID().uuidString)"
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
-        request.timeoutInterval = 20
+        request.timeoutInterval = Self.timeout
         request.setValue("Bearer \(credential.withValue { $0 })", forHTTPHeaderField: "Authorization")
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         request.httpBody = Self.multipartBody(
@@ -77,7 +78,6 @@ struct NoisySpeechFallbackTranscriber: Sendable {
     static func multipartBody(wave: Data, language: String, boundary: String) -> Data {
         var body = Data()
         body.appendFormField(name: "model", value: model, boundary: boundary)
-        body.appendFormField(name: "chunking_strategy", value: "auto", boundary: boundary)
         if language != "auto" {
             body.appendFormField(name: "language", value: language, boundary: boundary)
             body.appendFormField(name: "prompt", value: foregroundPrompt, boundary: boundary)

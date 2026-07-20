@@ -558,7 +558,7 @@ Requirements:
 - Observe device disconnection and either fall back to system default or fail recoverably.
 - Enable system voice processing for noise suppression and foreground-voice capture, with raw capture as a compatibility fallback for unsupported audio devices.
 - Request `far_field` Realtime noise reduction before transcription; do not add a destructive local noise gate or amplify the whole noisy mix.
-- If Realtime produces no final speech, retry the buffered WAV with `gpt-4o-transcribe`, automatic chunking, and foreground-speaker guidance before reporting an empty result.
+- If Realtime produces no final speech, retry the buffered WAV with `gpt-4o-transcribe` and foreground-speaker guidance before reporting an empty result. Show this bounded recovery as an explicit in-progress state and preserve provider failures instead of relabeling them as no speech.
 - Do not write audio to disk by default.
 - Stop the engine on cancel, sleep, microphone loss, or key removal.
 - Tests use generated sine/noise/silence buffers, never recorded customer audio.

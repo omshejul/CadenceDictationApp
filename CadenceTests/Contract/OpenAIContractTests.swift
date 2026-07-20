@@ -16,7 +16,8 @@ final class OpenAIContractTests: XCTestCase {
         XCTAssertEqual(OpenAIRealtimeTranscriber.transcriptionModel, "gpt-realtime-whisper")
         XCTAssertEqual(OpenAIRealtimeTranscriber.noiseReductionType, "far_field")
         XCTAssertEqual(NoisySpeechFallbackTranscriber.model, "gpt-4o-transcribe")
-        XCTAssertEqual(OpenAIRealtimeTranscriber.noisySpeechFallbackDelay, .seconds(2))
+        XCTAssertEqual(OpenAIRealtimeTranscriber.noisySpeechFallbackDelay, .seconds(1))
+        XCTAssertEqual(NoisySpeechFallbackTranscriber.timeout, 10)
         XCTAssertTrue(AVAudioCaptureService.usesSystemVoiceProcessing)
         XCTAssertTrue(AVAudioCaptureService.prewarmsAuthorizedInput)
     }

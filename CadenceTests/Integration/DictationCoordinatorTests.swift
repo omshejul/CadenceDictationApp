@@ -210,6 +210,29 @@ final class DictationCoordinatorTests: XCTestCase {
         await coordinator.cancel()
     }
 
+    func testNoisySpeechFallbackIsVisibleWhileRecoveryRuns() async {
+        let transcriber = RecoveringTranscriber()
+        let coordinator = DictationCoordinator(
+            audio: FakeAudio(), transcriber: transcriber, cleaner: FakeCleaner(),
+            context: FakeContext(), inserter: FakeInserter(confirmed: true),
+            history: MemoryHistoryStore(), recovery: MemoryRecoveryStore())
+
+        await coordinator.start()
+        await coordinator.stop()
+        for _ in 0..<50 {
+            if case .recovering = await coordinator.state { break }
+            try? await Task.sleep(for: .milliseconds(2))
+        }
+        guard case .recovering = await coordinator.state else {
+            return XCTFail("Expected visible noisy-speech recovery state")
+        }
+
+        await transcriber.finish(text: "recovered foreground speech")
+        guard case .succeeded = await waitForTerminal(coordinator) else {
+            return XCTFail("Expected recovered speech to finish normally")
+        }
+    }
+
     private func waitForTerminal(_ coordinator: DictationCoordinator) async -> DictationState {
         for _ in 0..<100 {
             let state = await coordinator.state
@@ -410,6 +433,36 @@ private actor EmptyCommitTranscriber: Transcribing {
 
     func commit() async throws {
         if let sessionID { continuation.yield(.failed(sessionID, .cancelled)) }
+    }
+
+    func cancel() async {}
+}
+
+private actor RecoveringTranscriber: Transcribing {
+    nonisolated let events: AsyncThrowingStream<TranscriptionEvent, Error>
+    private let continuation: AsyncThrowingStream<TranscriptionEvent, Error>.Continuation
+    private var sessionID: SessionID?
+
+    init() {
+        let stream = AsyncThrowingStream<TranscriptionEvent, Error>.makeStream()
+        events = stream.stream
+        continuation = stream.continuation
+    }
+
+    func startSession(configuration: TranscriptionConfiguration) async throws {
+        sessionID = configuration.sessionID
+    }
+
+    func append(_ chunk: AudioChunk) async throws { _ = chunk }
+
+    func commit() async throws {
+        if let sessionID { continuation.yield(.recovering(sessionID)) }
+    }
+
+    func finish(text: String) {
+        if let sessionID {
+            continuation.yield(.final(sessionID, itemID: "fallback", text: text))
+        }
     }
 
     func cancel() async {}
