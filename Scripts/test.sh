@@ -2,7 +2,7 @@
 set -euo pipefail
 mode="${1:-all}"
 args=(-project Cadence.xcodeproj -scheme Cadence -configuration Debug -destination 'platform=macOS,arch=arm64' -derivedDataPath DerivedData test)
-if [[ "$mode" == ui ]]; then
+if [[ "$mode" == ui || "$mode" == insertion ]]; then
   identity_line="$(security find-identity -v -p codesigning | sed -n '/"Apple Development:/{p;q;}')"
   if [[ -z "$identity_line" ]]; then
     print -u2 "Cadence UI tests require an Apple Development signing identity."
@@ -19,7 +19,12 @@ if [[ "$mode" == ui ]]; then
     exit 2
   fi
 
-  args+=(CODE_SIGN_IDENTITY="Apple Development" DEVELOPMENT_TEAM="$team_id" -only-testing:CadenceUITests)
+  args+=(CODE_SIGN_IDENTITY="Apple Development" DEVELOPMENT_TEAM="$team_id")
+  if [[ "$mode" == insertion ]]; then
+    args+=(-only-testing:CadenceUITests/CadenceUITests/testFR006AccessibilityInsertionIntoTextEdit)
+  else
+    args+=(-only-testing:CadenceUITests/CadenceUITests/testFR009HubNavigationAndEmptyHistoryAreAccessible)
+  fi
 else
   args+=(CODE_SIGNING_ALLOWED=NO -skip-testing:CadenceUITests)
 fi

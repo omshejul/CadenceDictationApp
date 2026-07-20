@@ -1,4 +1,4 @@
-.PHONY: bootstrap build test test-fast test-live test-ui performance lint run package clean
+.PHONY: bootstrap build test test-fast test-live test-ui test-insertion performance lint run package clean
 
 bootstrap:
 	@Scripts/bootstrap.sh
@@ -18,6 +18,9 @@ test-live: bootstrap
 
 test-ui: bootstrap
 	@Scripts/test.sh ui
+
+test-insertion: bootstrap
+	@Scripts/test.sh insertion
 
 performance: bootstrap
 	@Scripts/performance-smoke.sh

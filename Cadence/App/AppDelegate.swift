@@ -10,6 +10,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         _ = notification
         NSApplication.shared.activate(ignoringOtherApps: true)
+        #if DEBUG
+            let arguments = ProcessInfo.processInfo.arguments
+            if let flagIndex = arguments.firstIndex(of: "--ui-testing-insertion"),
+                arguments.indices.contains(flagIndex + 1)
+            {
+                let marker = String(arguments[flagIndex + 1].prefix(200))
+                Task { await runAccessibilityInsertionSmoke(marker: marker) }
+            }
+        #endif
         NotificationCenter.default.addObserver(
             forName: .cadenceOpenScratchpad, object: nil, queue: .main
         ) { _ in
@@ -25,6 +34,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             MainActor.assumeIsolated { self?.restoreCapsulePosition() }
         }
     }
+
+    #if DEBUG
+        private func runAccessibilityInsertionSmoke(marker: String) async {
+            guard !marker.isEmpty else { return }
+            let context = AccessibilityContextReader()
+            let inserter = AccessibilityTextInserter(contextReader: context)
+            recordInsertionSmoke(
+                "scheduled accessibility=\(PermissionCenter.hasAccessibilityAccess)")
+            NSLog(
+                "Cadence insertion smoke scheduled; accessibility=%@",
+                PermissionCenter.hasAccessibilityAccess.description)
+            var lastFocusDescription = ""
+            for _ in 0..<50 {
+                let focus = await context.snapshot()
+                let focusDescription =
+                    "\(focus.bundleID ?? "none")|\(focus.role ?? "none")|\(focus.selection != nil)"
+                if focusDescription != lastFocusDescription {
+                    recordInsertionSmoke("focus=\(focusDescription)")
+                    NSLog("Cadence insertion smoke focus=%@", focusDescription)
+                    lastFocusDescription = focusDescription
+                }
+                if focus.bundleID == "com.apple.TextEdit", focus.selection != nil {
+                    let result = await inserter.insert(
+                        InsertionRequest(
+                            insertionID: UUID(), sessionID: SessionID(UUID()), text: marker,
+                            originalFocus: focus, allowsSelectionReplacement: false
+                        ))
+                    NSLog(
+                        "Cadence insertion smoke result confirmed=%@ strategy=%@ reason=%@",
+                        result.confirmed.description, result.strategy.rawValue,
+                        result.recoveryReason?.rawValue ?? "none")
+                    recordInsertionSmoke(
+                        "result confirmed=\(result.confirmed) strategy=\(result.strategy.rawValue) reason=\(result.recoveryReason?.rawValue ?? "none")"
+                    )
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+            recordInsertionSmoke(
+                "no focused TextEdit document accessibility=\(PermissionCenter.hasAccessibilityAccess) lastFocus=\(lastFocusDescription)"
+            )
+            NSLog("Cadence insertion smoke did not find a focused TextEdit document")
+        }
+
+        private func recordInsertionSmoke(_ value: String) {
+            let url = URL(fileURLWithPath: "/tmp/CadenceInsertionSmoke.txt")
+            try? value.write(to: url, atomically: true, encoding: .utf8)
+        }
+    #endif
 
     func configure(model: AppModel) {
         guard capsule == nil else { return }

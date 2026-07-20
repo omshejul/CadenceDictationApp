@@ -32,11 +32,12 @@ Cadence is a native Swift 6 macOS 14.4+ menu-bar application with a working capt
 - `make package`: builds Release, verifies both arm64 and x86_64 slices, and creates `build/Cadence-local.zip`.
 - `make performance`: passes the automated local budgets at 36,272 KB peak idle RSS (35.4 MiB) and 0.00% average idle CPU. Release-mode local benchmarks complete 10,000-entry dictionary activation in about 43 ms, 1,000 FTS searches in about 75 ms, and 100,000 capsule-placement calculations in about 66 ms.
 - Manual launched-app smoke: the Hub and floating capsule render from the local build.
-- `make test-ui`: passes with the installed Apple Development identity and its certificate OU as the real Team ID. The signed runner launches Cadence, loads its accessibility hierarchy, navigates from Home to History through the sidebar, and verifies the labeled search field.
+- `make test-ui`: passes with the installed Apple Development identity and its certificate OU as the real Team ID. The signed runner launches Cadence, loads its accessibility hierarchy, navigates from Home to History through the sidebar, and verifies the labeled search field. The separately gated live TextEdit insertion case is not selected in this permission-independent lane.
+- `make test-insertion`: provides a Debug-only, content-free live gate that focuses a real TextEdit document, invokes Cadence's production `AccessibilityContextReader` and `AccessibilityTextInserter`, and checks a unique inserted marker. It currently reports `AXIsProcessTrusted == false`; the stale ad-hoc TCC row has been removed, so the current Apple Development-signed Debug app must be added once before the gate can pass.
 
 ## Remaining gates
 
-- Grant Cadence Accessibility access, then complete a user-spoken dictation into TextEdit and run the full supported-app/microphone/display matrix. Developer Tools UI automation and the microphone-only live gate now pass.
+- Add the current `DerivedData/Build/Products/Debug/Cadence.app` to Accessibility, enable it, and run `make test-insertion`; then complete a user-spoken dictation and the full supported-app/microphone/display matrix. Developer Tools UI automation and the microphone-only live gate already pass.
 - Measure shortcut, network, finalization and insertion p50/p95, active UI CPU, frame-rate, insertion-success and crash-free thresholds; run keyboard-only, VoiceOver, Reduce Motion, Increase Contrast and focus audits. Automated idle CPU/memory and local data-path benchmarks already pass.
 - FR-021 remains an external release lane: configure Sparkle 2, update signing keys/feed and channels; sign, notarize and verify on a clean Mac; exercise update rollback. A local Developer ID identity alone is not sufficient to invent the production feed or release policy.
 - Final icon/brand, pricing/legal decisions and public distribution actions remain owner decisions under the README stop conditions.
