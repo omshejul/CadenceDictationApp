@@ -25,4 +25,30 @@ final class AudioConversionTests: XCTestCase {
         XCTAssertTrue((1_192...1_208).contains(data.count))
     }
 
+    func testNoisySpeechFallbackWrapsPCMAs24kHzMonoWave() {
+        let pcm = Data([0x34, 0x12, 0x78, 0x56])
+
+        let wave = NoisySpeechFallbackTranscriber.waveData(pcm16: pcm)
+
+        XCTAssertEqual(String(data: wave[0..<4], encoding: .ascii), "RIFF")
+        XCTAssertEqual(String(data: wave[8..<12], encoding: .ascii), "WAVE")
+        XCTAssertEqual(Array(wave[22..<24]), [1, 0])
+        XCTAssertEqual(Array(wave[24..<28]), [0xC0, 0x5D, 0, 0])
+        XCTAssertEqual(Array(wave[40..<44]), [4, 0, 0, 0])
+        XCTAssertEqual(Data(wave[44...]), pcm)
+    }
+
+    func testNoisySpeechFallbackRequestsForegroundTranscription() throws {
+        let boundary = "test-boundary"
+        let body = NoisySpeechFallbackTranscriber.multipartBody(
+            wave: Data("wave-data".utf8), language: "en", boundary: boundary)
+        let text = try XCTUnwrap(String(data: body, encoding: .utf8))
+
+        XCTAssertTrue(text.contains("gpt-4o-transcribe"))
+        XCTAssertTrue(text.contains("chunking_strategy"))
+        XCTAssertTrue(text.contains("closest foreground speaker"))
+        XCTAssertTrue(text.contains("Content-Type: audio/wav"))
+        XCTAssertTrue(text.hasSuffix("--\(boundary)--\r\n"))
+    }
+
 }

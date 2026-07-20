@@ -5,10 +5,12 @@ actor OpenAIRealtimeTranscriber: Transcribing {
     private let continuation: AsyncThrowingStream<TranscriptionEvent, Error>.Continuation
     private let credentialStore: any CredentialStoring
     private let urlSession: URLSession
+    private let noisySpeechFallback: NoisySpeechFallbackTranscriber
     private var socket: URLSessionWebSocketTask?
     private var connectionTask: Task<Void, Never>?
     private var receiveTask: Task<Void, Never>?
     private var reconnectTask: Task<Void, Never>?
+    private var fallbackTask: Task<Void, Never>?
     private var configuration: TranscriptionConfiguration?
     private var didCommit = false
     private var hasFinal = false
@@ -17,6 +19,8 @@ actor OpenAIRealtimeTranscriber: Transcribing {
     private var isReady = false
     private var connectionError: CadenceError?
     private var isReconnecting = false
+    private var deliveredFinal = false
+    private var fallbackItemID: String?
 
     static let reconnectDelays: [Duration] = [
         .milliseconds(500), .seconds(1), .seconds(2), .seconds(4),
@@ -24,10 +28,13 @@ actor OpenAIRealtimeTranscriber: Transcribing {
     static let connectionIntent = "transcription"
     static let transcriptionModel = "gpt-realtime-whisper"
     static let noiseReductionType = "far_field"
+    static let noisySpeechFallbackDelay: Duration = .seconds(2)
 
     init(credentialStore: any CredentialStoring, urlSession: URLSession = .shared) {
         self.credentialStore = credentialStore
         self.urlSession = urlSession
+        noisySpeechFallback = NoisySpeechFallbackTranscriber(
+            credentialStore: credentialStore, session: urlSession)
         let stream = AsyncThrowingStream<TranscriptionEvent, Error>.makeStream()
         events = stream.stream
         continuation = stream.continuation
@@ -38,6 +45,10 @@ actor OpenAIRealtimeTranscriber: Transcribing {
         self.configuration = configuration
         didCommit = false
         hasFinal = false
+        deliveredFinal = false
+        fallbackItemID = nil
+        fallbackTask?.cancel()
+        fallbackTask = nil
         bufferedChunks.removeAll(keepingCapacity: true)
         sentChunkCount = 0
         isReady = false
@@ -72,6 +83,7 @@ actor OpenAIRealtimeTranscriber: Transcribing {
         guard socket != nil, isReady else { throw CadenceError.offline }
         didCommit = true
         try await send(EventType(type: "input_audio_buffer.commit"))
+        scheduleNoisySpeechFallback(after: Self.noisySpeechFallbackDelay)
     }
 
     func cancel() async {
@@ -81,6 +93,8 @@ actor OpenAIRealtimeTranscriber: Transcribing {
         receiveTask = nil
         reconnectTask?.cancel()
         reconnectTask = nil
+        fallbackTask?.cancel()
+        fallbackTask = nil
         socket?.cancel(with: .normalClosure, reason: nil)
         socket = nil
         configuration = nil
@@ -91,6 +105,8 @@ actor OpenAIRealtimeTranscriber: Transcribing {
         isReady = false
         connectionError = nil
         isReconnecting = false
+        deliveredFinal = false
+        fallbackItemID = nil
     }
 
     private func openInitialConnection(_ configuration: TranscriptionConfiguration) async {
@@ -187,14 +203,67 @@ actor OpenAIRealtimeTranscriber: Transcribing {
                 @unknown default: continue
                 }
                 if let event = Self.parseEvent(data, sessionID: sessionID) {
-                    if case .final = event { hasFinal = true }
-                    continuation.yield(event)
+                    switch event {
+                    case .final(_, let itemID, let text):
+                        guard !deliveredFinal else { continue }
+                        if text.trimmed.isEmpty {
+                            fallbackItemID = itemID
+                            fallbackTask?.cancel()
+                            fallbackTask = nil
+                            scheduleNoisySpeechFallback(after: .zero)
+                        } else {
+                            hasFinal = true
+                            deliveredFinal = true
+                            fallbackTask?.cancel()
+                            fallbackTask = nil
+                            continuation.yield(event)
+                        }
+                    case .failed where didCommit:
+                        fallbackTask?.cancel()
+                        fallbackTask = nil
+                        scheduleNoisySpeechFallback(after: .zero)
+                    default:
+                        continuation.yield(event)
+                    }
                 }
             }
         } catch {
             guard !Task.isCancelled else { return }
+            if didCommit, !deliveredFinal {
+                fallbackTask?.cancel()
+                fallbackTask = nil
+                scheduleNoisySpeechFallback(after: .zero)
+                return
+            }
             beginReconnectIfAllowed()
         }
+    }
+
+    private func scheduleNoisySpeechFallback(after delay: Duration) {
+        guard fallbackTask == nil, !deliveredFinal, didCommit, configuration != nil else { return }
+        fallbackTask = Task { [weak self] in
+            do {
+                try await Task.sleep(for: delay)
+            } catch {
+                return
+            }
+            await self?.runNoisySpeechFallback()
+        }
+    }
+
+    private func runNoisySpeechFallback() async {
+        guard !deliveredFinal, didCommit, let configuration else { return }
+        let chunks = bufferedChunks
+        let itemID = fallbackItemID ?? "noisy-speech-fallback"
+        let text =
+            (try? await noisySpeechFallback.transcribe(
+                chunks: chunks, language: configuration.language)) ?? ""
+        guard !Task.isCancelled, !deliveredFinal, self.configuration?.sessionID == configuration.sessionID
+        else { return }
+        hasFinal = true
+        deliveredFinal = true
+        fallbackTask = nil
+        continuation.yield(.final(configuration.sessionID, itemID: itemID, text: text))
     }
 
     private func beginReconnectIfAllowed() {

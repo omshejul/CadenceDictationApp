@@ -11,7 +11,7 @@ Cadence is a native Swift 6 macOS 14.4+ menu-bar application with a working capt
 ## Implemented
 
 - Global Fn or Control+Option push-to-talk, dedicated hands-free toggle, Command Mode, Scratchpad and per-transform shortcuts, VoiceOver conflict handling, cancellation, and the 19/20-minute hands-free limit.
-- Real Core Audio input enumeration and selection, AVAudioEngine capture, 24 kHz mono PCM conversion, bounded adaptive gain, soft limiting, Realtime far-field noise reduction, metering, missing-selected-device fallback, and safe hands-free finalization if the selected microphone disconnects.
+- Real Core Audio input enumeration and selection, AVAudioEngine voice-processed capture with compatibility fallback, 24 kHz mono PCM conversion, Realtime far-field noise reduction, high-accuracy noisy-speech retry, metering, missing-selected-device fallback, and safe hands-free finalization if the selected microphone disconnects.
 - OpenAI Realtime transcription using the verified `intent=transcription` WebSocket connection with nested `gpt-realtime-whisper`, partial/final ordering, commit timeout, bounded reconnect/backoff, buffered replay, and stale-session/duplicate protection.
 - Responses cleanup and transforms using `gpt-5.6-terra` with reasoning effort `low`, contextual ASR-error repair, retryable HTTP handling, protected entities, semantic validation, literal fallback, three cleanup modes, styles, and app context bounds.
 - Accessibility context and insertion with permission preflight, secure-field blocking, focus revalidation, system-level paste delivery for web/Electron editors, observable native-app verification, clipboard restoration, encrypted recovery, retry/copy, and last-20/24-hour limits.

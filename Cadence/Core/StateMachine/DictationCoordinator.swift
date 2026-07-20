@@ -1,7 +1,7 @@
 import Foundation
 
 actor DictationCoordinator {
-    static let commitFinalTimeout: Duration = .seconds(10)
+    static let commitFinalTimeout: Duration = .seconds(25)
 
     private let audio: any AudioCapturing
     private let transcriber: any Transcribing

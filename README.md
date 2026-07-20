@@ -547,7 +547,7 @@ Use `AVAudioEngine` input-node taps. Convert device-native audio off the real-ti
 Pipeline:
 
 ```text
-Input tap → preallocated ring buffer → conversion actor → adaptive gain + soft limiter → 50 ms PCM chunks
+Input tap → Apple voice processing → conversion actor → 50 ms PCM chunks
           ↘ level meter stream (RMS + peak, 30 Hz maximum UI updates)
 ```
 
@@ -556,8 +556,9 @@ Requirements:
 - The tap callback performs bounded copies into preallocated storage only.
 - Handle sample-rate and channel-count changes after device switches.
 - Observe device disconnection and either fall back to system default or fail recoverably.
-- Apply bounded adaptive gain only above the silence floor, with a 4× maximum and soft limiting.
-- Request `far_field` Realtime noise reduction before transcription; do not add a destructive local noise gate.
+- Enable system voice processing for noise suppression and foreground-voice capture, with raw capture as a compatibility fallback for unsupported audio devices.
+- Request `far_field` Realtime noise reduction before transcription; do not add a destructive local noise gate or amplify the whole noisy mix.
+- If Realtime produces no final speech, retry the buffered WAV with `gpt-4o-transcribe`, automatic chunking, and foreground-speaker guidance before reporting an empty result.
 - Do not write audio to disk by default.
 - Stop the engine on cancel, sleep, microphone loss, or key removal.
 - Tests use generated sine/noise/silence buffers, never recorded customer audio.

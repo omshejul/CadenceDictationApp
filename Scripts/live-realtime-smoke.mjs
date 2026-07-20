@@ -12,6 +12,7 @@ if (!key) {
 const fixtureDirectory = mkdtempSync(join(tmpdir(), "cadence-realtime-"));
 const sourcePath = join(fixtureDirectory, "speech.aiff");
 const pcmPath = join(fixtureDirectory, "speech.pcm");
+const wavePath = join(fixtureDirectory, "speech.wav");
 
 try {
   execFileSync("say", ["-o", sourcePath, "Cadence live transcription test."], { stdio: "ignore" });
@@ -33,6 +34,11 @@ try {
       "24000",
       pcmPath,
     ],
+    { stdio: "ignore" },
+  );
+  execFileSync(
+    "ffmpeg",
+    ["-loglevel", "error", "-y", "-i", sourcePath, "-ac", "1", "-ar", "24000", wavePath],
     { stdio: "ignore" },
   );
 
@@ -103,6 +109,31 @@ try {
     throw new Error("Realtime transcript did not preserve the fixture keyword.");
   }
   process.stdout.write("OpenAI Realtime live smoke passed (synthetic 24 kHz PCM transcript).\n");
+
+  const fallbackBody = new FormData();
+  fallbackBody.append("model", "gpt-4o-transcribe");
+  fallbackBody.append("chunking_strategy", "auto");
+  fallbackBody.append("language", "en");
+  fallbackBody.append(
+    "prompt",
+    "Transcribe the closest foreground speaker. Ignore distant background conversations and café noise.",
+  );
+  fallbackBody.append("file", new Blob([readFileSync(wavePath)], { type: "audio/wav" }), "cadence.wav");
+  const fallbackResponse = await fetch("https://api.openai.com/v1/audio/transcriptions", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}` },
+    body: fallbackBody,
+  });
+  const fallbackPayload = await fallbackResponse.json();
+  if (!fallbackResponse.ok) {
+    throw new Error(
+      `Audio fallback provider error: ${fallbackResponse.status} ${fallbackPayload.error?.code ?? "unknown"}.`,
+    );
+  }
+  if (!String(fallbackPayload.text ?? "").toLowerCase().includes("cadence")) {
+    throw new Error("Audio fallback transcript did not preserve the fixture keyword.");
+  }
+  process.stdout.write("OpenAI noisy-speech fallback live smoke passed (WAV transcription).\n");
 } catch (error) {
   process.stderr.write(`${error.message}\n`);
   process.exitCode = 1;

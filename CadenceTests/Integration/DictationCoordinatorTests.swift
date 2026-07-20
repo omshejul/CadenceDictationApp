@@ -78,7 +78,7 @@ final class DictationCoordinatorTests: XCTestCase {
     }
 
     func testFR003CommitHasBoundedFinalTimeout() {
-        XCTAssertEqual(DictationCoordinator.commitFinalTimeout, .seconds(10))
+        XCTAssertEqual(DictationCoordinator.commitFinalTimeout, .seconds(25))
     }
 
     func testFR003EmptyAudioCommitShowsNoSpeechWithoutRecovery() async throws {
