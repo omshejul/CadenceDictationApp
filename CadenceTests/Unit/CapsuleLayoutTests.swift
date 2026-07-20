@@ -12,4 +12,15 @@ final class CapsuleLayoutTests: XCTestCase {
         XCTAssertEqual(origin.x + size.width / 2, screen.midX, accuracy: 0.001)
         XCTAssertEqual(origin.y, screen.minY + 24)
     }
+
+    func testResizedCapsuleFrameUsesTheNewWidthWhenCentering() {
+        let screen = CGRect(x: 0, y: 0, width: 1_512, height: 982)
+        let resized = CGSize(width: 460, height: 44)
+
+        let frame = CapsuleLayout.centeredFrame(panelSize: resized, screenFrame: screen)
+
+        XCTAssertEqual(frame.size, resized)
+        XCTAssertEqual(frame.midX, screen.midX, accuracy: 0.001)
+        XCTAssertEqual(frame.minY, 24, accuracy: 0.001)
+    }
 }

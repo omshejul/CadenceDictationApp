@@ -39,10 +39,11 @@ final class CapsuleController: NSObject {
 
     func recenter() {
         guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
-        panel.setFrameOrigin(
-            CapsuleLayout.centeredOrigin(
+        panel.setFrame(
+            CapsuleLayout.centeredFrame(
                 panelSize: panel.frame.size,
-                screenFrame: screen.visibleFrame))
+                screenFrame: screen.visibleFrame),
+            display: panel.isVisible)
     }
 
     private func show(_ visible: Bool) {
@@ -60,12 +61,25 @@ final class CapsuleController: NSObject {
             width: min(460, max(52, ceil(measuredSize.width))),
             height: max(30, ceil(measuredSize.height)))
         guard panel.contentLayoutRect.size != size else { return }
-        panel.setContentSize(size)
-        recenter()
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        panel.setFrame(
+            CapsuleLayout.centeredFrame(panelSize: size, screenFrame: screen.visibleFrame),
+            display: panel.isVisible)
     }
 }
 
 enum CapsuleLayout {
+    static func centeredFrame(
+        panelSize: CGSize,
+        screenFrame: CGRect,
+        bottomInset: CGFloat = 24
+    ) -> CGRect {
+        CGRect(
+            origin: centeredOrigin(
+                panelSize: panelSize, screenFrame: screenFrame, bottomInset: bottomInset),
+            size: panelSize)
+    }
+
     static func centeredOrigin(
         panelSize: CGSize,
         screenFrame: CGRect,

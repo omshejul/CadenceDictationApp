@@ -42,8 +42,20 @@ struct CapsuleView: View {
         case .cleaning: "Cleaning up…"
         case .inserting: "Pasting…"
         case .recoverableFailure: "Text saved — open Cadence to retry"
-        case .fatalFailure: "Couldn’t finish — open Cadence"
+        case .fatalFailure(_, let error): fatalMessage(error)
         default: model.statusMessage
+        }
+    }
+
+    private func fatalMessage(_ error: CadenceError) -> String {
+        switch error {
+        case .microphoneDenied: "Allow microphone access in Cadence"
+        case .microphoneUnavailable: "Microphone unavailable — try again"
+        case .missingCredential, .invalidCredential, .insufficientProviderAccess:
+            "Check the API key in Cadence"
+        case .offline: "You’re offline — try again"
+        case .rateLimited: "Rate limited — try again shortly"
+        default: "Couldn’t transcribe — open Cadence"
         }
     }
 
