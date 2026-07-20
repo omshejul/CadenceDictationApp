@@ -1,6 +1,9 @@
 import Foundation
 
 actor OpenAIResponsesCleaner: CleaningUp {
+    static let cleanupModel = "gpt-5.6-terra"
+    static let cleanupReasoningEffort = "low"
+
     private let credentialStore: any CredentialStoring
     private let session: URLSession
     private let endpoint: URL?
@@ -43,8 +46,8 @@ actor OpenAIResponsesCleaner: CleaningUp {
         urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
         urlRequest.httpBody = try JSONEncoder().encode(
             ResponsesRequest(
-                model: "gpt-5.6-terra",
-                reasoning: .init(effort: "none"),
+                model: Self.cleanupModel,
+                reasoning: .init(effort: Self.cleanupReasoningEffort),
                 store: false,
                 maxOutputTokens: 8_192,
                 instructions: PromptCatalog.cleanup,

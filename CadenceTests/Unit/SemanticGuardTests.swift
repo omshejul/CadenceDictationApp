@@ -32,4 +32,20 @@ final class SemanticGuardTests: XCTestCase {
     func testFR004FallbackIsDeterministic() {
         XCTAssertEqual(SemanticGuard.localFallback("  hello   cadence  "), "Hello cadence.")
     }
+
+    func testFR004AllowsContextualRecognitionRepair() {
+        let original =
+            "Shoulder also I'll add that because many times it's not tasting in the application"
+        let protected = SemanticGuard.protect(original)
+        let restored = SemanticGuard.validateAndRestore(
+            candidate: "Should we also add that because many times it's not pasting in the application?",
+            original: original,
+            protected: protected,
+            mode: .balanced
+        )
+        XCTAssertEqual(
+            restored,
+            "Should we also add that because many times it's not pasting in the application?"
+        )
+    }
 }
