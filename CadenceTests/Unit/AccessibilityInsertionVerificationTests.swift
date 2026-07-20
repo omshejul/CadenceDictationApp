@@ -52,6 +52,17 @@ final class AccessibilityInsertionVerificationTests: XCTestCase {
                 pastedText: "hello cadence"))
     }
 
+    func testPasteUsesACompleteCommandVKeyboardChord() {
+        XCTAssertEqual(
+            PasteKeyboardChord.steps,
+            [
+                KeyboardChordStep(keyCode: 55, isKeyDown: true, flags: .maskCommand),
+                KeyboardChordStep(keyCode: 9, isKeyDown: true, flags: .maskCommand),
+                KeyboardChordStep(keyCode: 9, isKeyDown: false, flags: .maskCommand),
+                KeyboardChordStep(keyCode: 55, isKeyDown: false, flags: []),
+            ])
+    }
+
     func testRestoresOriginalFocusWhenCadenceTemporarilyOwnsFocus() async {
         let target = focus(processID: 42, bundleID: "com.openai.codex", element: "editor")
         let cadence = focus(processID: 7, bundleID: "com.omshejul.cadence", element: "capsule")

@@ -170,20 +170,10 @@ actor AccessibilityTextInserter: TextInserting {
             pasteboard.setString(text, forType: .string)
             return pasteboard.changeCount
         }
-        guard let source = CGEventSource(stateID: .hidSystemState),
-            let down = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: true),
-            let up = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: false)
-        else { return false }
-        down.flags = .maskCommand
-        up.flags = .maskCommand
-        if let targetProcessID {
-            down.postToPid(pid_t(targetProcessID))
-            try? await Task.sleep(for: .milliseconds(12))
-            up.postToPid(pid_t(targetProcessID))
-        } else {
-            down.post(tap: .cghidEventTap)
-            try? await Task.sleep(for: .milliseconds(12))
-            up.post(tap: .cghidEventTap)
+        guard let source = CGEventSource(stateID: .hidSystemState) else { return false }
+        for step in PasteKeyboardChord.steps {
+            guard post(step, source: source, targetProcessID: targetProcessID) else { return false }
+            try? await Task.sleep(for: .milliseconds(8))
         }
 
         var confirmed = false
@@ -209,6 +199,25 @@ actor AccessibilityTextInserter: TextInserting {
             if !restored.isEmpty { pasteboard.writeObjects(restored) }
         }
         return confirmed
+    }
+
+    private func post(
+        _ step: KeyboardChordStep,
+        source: CGEventSource,
+        targetProcessID: Int32?
+    ) -> Bool {
+        guard
+            let event = CGEvent(
+                keyboardEventSource: source, virtualKey: step.keyCode,
+                keyDown: step.isKeyDown)
+        else { return false }
+        event.flags = step.flags
+        if let targetProcessID {
+            event.postToPid(pid_t(targetProcessID))
+        } else {
+            event.post(tap: .cghidEventTap)
+        }
+        return true
     }
 
     private static func activateApplication(_ processID: Int32) async -> Bool {
@@ -252,6 +261,21 @@ actor AccessibilityTextInserter: TextInserting {
     ) -> InsertionResult {
         InsertionResult(confirmed: false, strategy: strategy, recoveryReason: reason)
     }
+}
+
+struct KeyboardChordStep: Equatable, Sendable {
+    let keyCode: CGKeyCode
+    let isKeyDown: Bool
+    let flags: CGEventFlags
+}
+
+enum PasteKeyboardChord {
+    static let steps = [
+        KeyboardChordStep(keyCode: 55, isKeyDown: true, flags: .maskCommand),
+        KeyboardChordStep(keyCode: 9, isKeyDown: true, flags: .maskCommand),
+        KeyboardChordStep(keyCode: 9, isKeyDown: false, flags: .maskCommand),
+        KeyboardChordStep(keyCode: 55, isKeyDown: false, flags: []),
+    ]
 }
 
 enum AccessibilityInsertionVerification {
