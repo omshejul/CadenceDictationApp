@@ -2,7 +2,6 @@ import SwiftUI
 
 enum HubSection: String, CaseIterable, Identifiable {
     case home = "Dictate"
-    case history = "History"
     case settings = "Settings"
 
     var id: Self { self }
@@ -11,7 +10,6 @@ enum HubSection: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .home: "waveform"
-        case .history: "clock.arrow.circlepath"
         case .settings: "gearshape"
         }
     }
@@ -53,7 +51,7 @@ struct HubView: View {
 
             Spacer()
 
-            ForEach([HubSection.history, .settings]) { item in
+            ForEach([HubSection.settings]) { item in
                 Button {
                     section = item
                 } label: {
@@ -75,7 +73,6 @@ struct HubView: View {
     @ViewBuilder private var content: some View {
         switch section {
         case .home: HomeView()
-        case .history: HistoryView()
         case .settings: SettingsView()
         }
     }

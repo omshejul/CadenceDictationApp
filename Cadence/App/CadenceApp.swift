@@ -16,7 +16,7 @@ struct CadenceApp: App {
             .preferredColorScheme(.light)
             .task { appDelegate.configure(model: model) }
         }
-        .defaultSize(width: 820, height: 560)
+        .defaultSize(width: 980, height: 650)
         .windowStyle(.hiddenTitleBar)
         .commands { CadenceCommands(model: model) }
 

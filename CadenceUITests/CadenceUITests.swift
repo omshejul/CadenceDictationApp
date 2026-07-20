@@ -99,15 +99,18 @@ final class CadenceUITests: XCTestCase {
         }
     }
 
-    func testFR009HubNavigationAndEmptyHistoryAreAccessible() {
+    func testFR009HomeCombinesShortcutHistoryUsageAndSettingsNavigation() {
         let app = XCUIApplication()
         app.launchArguments.append("--ui-testing")
         app.launch()
-        XCTAssertTrue(app.buttons["Start Dictation"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Start"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Start dictating"].exists)
+        XCTAssertTrue(app.textFields["historySearch"].exists)
+        XCTAssertTrue(app.staticTexts["Usage"].exists)
         app.typeKey("2", modifierFlags: .command)
-        XCTAssertTrue(app.textFields["historySearch"].waitForExistence(timeout: 2))
-        app.typeKey("3", modifierFlags: .command)
         XCTAssertTrue(app.staticTexts["Dictation"].waitForExistence(timeout: 2))
         XCTAssertFalse(app.textFields["hubSearch"].exists)
+        app.typeKey("1", modifierFlags: .command)
+        XCTAssertTrue(app.textFields["historySearch"].waitForExistence(timeout: 2))
     }
 }

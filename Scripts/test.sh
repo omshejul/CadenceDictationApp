@@ -29,7 +29,7 @@ if [[ "$mode" == ui || "$mode" == insertion ]]; then
     args+=(
       -only-testing:CadenceUITests/CadenceUITests/testNativeMenuBarSceneKeepsAppRunning
       -only-testing:CadenceUITests/CadenceUITests/testClosingHubKeepsMenuBarAppRunning
-      -only-testing:CadenceUITests/CadenceUITests/testFR009HubNavigationAndEmptyHistoryAreAccessible
+      -only-testing:CadenceUITests/CadenceUITests/testFR009HomeCombinesShortcutHistoryUsageAndSettingsNavigation
     )
   fi
 else
