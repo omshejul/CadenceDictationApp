@@ -134,11 +134,8 @@ private struct UsageCard: View {
             UsageStat(value: summary.totalWords.formatted(), label: "total words")
             UsageStat(value: summary.averageWordsPerMinute.formatted(), label: "wpm")
             UsageStat(value: summary.activeDays.formatted(), label: summary.activeDays == 1 ? "day" : "days")
-
-            Spacer()
         }
         .padding(20)
-        .frame(maxHeight: .infinity, alignment: .topLeading)
         .background(CadenceTheme.controlSurface, in: RoundedRectangle(cornerRadius: 16))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("usageSummary")
