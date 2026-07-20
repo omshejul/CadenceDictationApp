@@ -1,62 +1,81 @@
 import SwiftUI
 
 enum HubSection: String, CaseIterable, Identifiable {
-    case home = "Home"
+    case home = "Dictate"
     case history = "History"
-    case scratchpad = "Scratchpad"
-    case dictionary = "Dictionary"
-    case snippets = "Snippets"
-    case styles = "Styles"
-    case transforms = "Transforms"
-    case insights = "Insights"
     case settings = "Settings"
 
     var id: Self { self }
+    var shortcut: Int { Self.allCases.firstIndex(of: self)! + 1 }
+
     var icon: String {
         switch self {
-        case .home: "house"
+        case .home: "waveform"
         case .history: "clock.arrow.circlepath"
-        case .scratchpad: "square.and.pencil"
-        case .dictionary: "text.book.closed"
-        case .snippets: "text.badge.plus"
-        case .styles: "paintbrush"
-        case .transforms: "wand.and.stars"
-        case .insights: "chart.line.uptrend.xyaxis"
         case .settings: "gearshape"
         }
     }
 }
 
 struct HubView: View {
-    @State private var selection = HubSection.home
+    @State private var section = HubSection.home
 
     var body: some View {
-        NavigationSplitView {
-            List(HubSection.allCases, selection: $selection) { section in
-                Label(section.rawValue, systemImage: section.icon).tag(section)
-            }
-            .navigationTitle("Cadence")
-            .frame(minWidth: 190)
-        } detail: {
-            detail
+        VStack(spacing: 0) {
+            topBar
+            Divider()
+            content
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .padding(28)
+                .padding(24)
         }
-        .onReceive(NotificationCenter.default.publisher(for: .cadenceOpenScratchpad)) { _ in
-            selection = .scratchpad
+        .background(CadenceTheme.windowSurface.ignoresSafeArea())
+        .onReceive(NotificationCenter.default.publisher(for: .cadenceSelectHubSection)) { note in
+            guard let name = note.object as? String, let value = HubSection(rawValue: name) else { return }
+            section = value
         }
     }
 
-    @ViewBuilder private var detail: some View {
-        switch selection {
+    private var topBar: some View {
+        HStack(spacing: 8) {
+            Button {
+                section = .home
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "waveform")
+                        .foregroundStyle(.white)
+                        .frame(width: 26, height: 26)
+                        .background(CadenceTheme.accent, in: RoundedRectangle(cornerRadius: 7))
+                    Text("Cadence").fontWeight(.semibold)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Dictate, Command 1")
+
+            Spacer()
+
+            ForEach([HubSection.history, .settings]) { item in
+                Button {
+                    section = item
+                } label: {
+                    Image(systemName: item.icon)
+                        .frame(width: 30, height: 30)
+                        .background(
+                            section == item ? CadenceTheme.controlSurface : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 8))
+                }
+                .buttonStyle(.plain)
+                .help(item.rawValue)
+                .accessibilityLabel("\(item.rawValue), Command \(item.shortcut)")
+            }
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 52)
+    }
+
+    @ViewBuilder private var content: some View {
+        switch section {
         case .home: HomeView()
         case .history: HistoryView()
-        case .scratchpad: ScratchpadView()
-        case .dictionary: DictionaryView()
-        case .snippets: SnippetsView()
-        case .styles: StylesView()
-        case .transforms: TransformsView()
-        case .insights: InsightsView()
         case .settings: SettingsView()
         }
     }
@@ -64,13 +83,13 @@ struct HubView: View {
 
 struct SectionHeader: View {
     let title: String
-    let subtitle: String
+    var subtitle: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(title).font(.largeTitle.weight(.semibold))
-            Text(subtitle).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).font(.title2.weight(.semibold))
+            if let subtitle { Text(subtitle).font(.subheadline).foregroundStyle(.secondary) }
         }
-        .padding(.bottom, 18)
+        .padding(.bottom, 10)
     }
 }

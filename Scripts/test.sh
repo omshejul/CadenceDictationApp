@@ -21,9 +21,16 @@ if [[ "$mode" == ui || "$mode" == insertion ]]; then
 
   args+=(CODE_SIGN_IDENTITY="Apple Development" DEVELOPMENT_TEAM="$team_id")
   if [[ "$mode" == insertion ]]; then
-    args+=(-only-testing:CadenceUITests/CadenceUITests/testFR006AccessibilityInsertionIntoTextEdit)
+    args+=(
+      -only-testing:CadenceUITests/CadenceUITests/testFR006AccessibilityInsertionIntoTextEdit
+      -only-testing:CadenceUITests/CadenceUITests/testFR006TargetedPasteFallbackIntoTextEdit
+    )
   else
-    args+=(-only-testing:CadenceUITests/CadenceUITests/testFR009HubNavigationAndEmptyHistoryAreAccessible)
+    args+=(
+      -only-testing:CadenceUITests/CadenceUITests/testNativeMenuBarSceneKeepsAppRunning
+      -only-testing:CadenceUITests/CadenceUITests/testClosingHubKeepsMenuBarAppRunning
+      -only-testing:CadenceUITests/CadenceUITests/testFR009HubNavigationAndEmptyHistoryAreAccessible
+    )
   fi
 else
   args+=(CODE_SIGNING_ALLOWED=NO -skip-testing:CadenceUITests)

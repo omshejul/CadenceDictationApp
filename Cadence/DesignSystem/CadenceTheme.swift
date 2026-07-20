@@ -5,7 +5,12 @@ enum CadenceTheme {
     static let accent = Color(light: NSColor(hex: 0xFF6B5F), dark: NSColor(hex: 0xFF8178))
     static let listeningEnd = Color(nsColor: NSColor(hex: 0xFFB45E))
     static let spacing: [CGFloat] = [4, 8, 12, 16, 24, 32]
-    static let hubMinimum = CGSize(width: 900, height: 620)
+    static let hubMinimum = CGSize(width: 760, height: 500)
+    static let windowSurface = Color.white
+    static let sidebarSurface = Color.black.opacity(0.035)
+    static let controlSurface = Color.black.opacity(0.055)
+    static let capsuleSurface = Color.white
+    static let hairline = Color.black.opacity(0.11)
 }
 
 extension NSColor {

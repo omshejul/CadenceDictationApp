@@ -13,11 +13,14 @@ struct CadenceApp: App {
             .environmentObject(model)
             .frame(minWidth: CadenceTheme.hubMinimum.width, minHeight: CadenceTheme.hubMinimum.height)
             .tint(CadenceTheme.accent)
+            .preferredColorScheme(.light)
             .task { appDelegate.configure(model: model) }
         }
-        .defaultSize(width: 980, height: 680)
+        .defaultSize(width: 820, height: 560)
+        .windowStyle(.hiddenTitleBar)
+        .commands { CadenceCommands(model: model) }
 
-        MenuBarExtra("Cadence", systemImage: model.dictationState.isListening ? "waveform" : "mic") {
+        MenuBarExtra("Cadence", image: "CadenceMenuBarIcon") {
             CadenceMenuView()
                 .environmentObject(model)
         }
@@ -27,9 +30,9 @@ struct CadenceApp: App {
             SettingsView()
                 .environmentObject(model)
                 .frame(width: 620, height: 520)
+                .preferredColorScheme(.light)
         }
     }
-
 }
 
 private struct CadenceMenuView: View {
@@ -37,20 +40,60 @@ private struct CadenceMenuView: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Button(model.dictationState.isListening ? "Stop Dictation" : "Start Dictation") {
-            model.dictationState.isListening ? model.stopDictation() : model.startDictation()
-        }
-        .keyboardShortcut("d", modifiers: [.command, .shift])
+        Button(dictationActionTitle) { model.performDictationAction() }
         Button("Paste Last Transcript") {
             if let session = model.history.first { model.pasteAgain(session) }
         }
         .disabled(model.history.first?.finalText == nil)
         Divider()
-        Button("Open Cadence") {
-            NSApplication.shared.activate(ignoringOtherApps: true)
-            openWindow(id: "hub")
-        }
-        SettingsLink { Text("Settings") }
+        Button("Open Cadence") { openHub(section: .home) }
+        Button("Settings") { openHub(section: .settings) }
+        Divider()
         Button("Quit Cadence") { NSApplication.shared.terminate(nil) }
+    }
+
+    private var dictationActionTitle: String {
+        if model.dictationState.isListening { return "Stop Dictation" }
+        if model.dictationState.isActive { return "Cancel Dictation" }
+        return "Start Dictation"
+    }
+
+    private func openHub(section: HubSection) {
+        openWindow(id: "hub")
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(
+                name: .cadenceSelectHubSection, object: section.rawValue)
+        }
+    }
+}
+
+private struct CadenceCommands: Commands {
+    @ObservedObject var model: AppModel
+
+    var body: some Commands {
+        CommandMenu("Navigate") {
+            ForEach(HubSection.allCases) { section in
+                Button(section.rawValue) {
+                    NotificationCenter.default.post(
+                        name: .cadenceSelectHubSection, object: section.rawValue)
+                }
+                .keyboardShortcut(
+                    KeyEquivalent(Character(String(section.shortcut))), modifiers: .command)
+            }
+        }
+        CommandMenu("Dictation") {
+            Button(dictationActionTitle) { model.performDictationAction() }
+                .keyboardShortcut("d", modifiers: [.command, .shift])
+            Button("Cancel Dictation") { model.cancelDictation() }
+                .keyboardShortcut(.escape, modifiers: [])
+                .disabled(!model.dictationState.isActive)
+        }
+    }
+
+    private var dictationActionTitle: String {
+        if model.dictationState.isListening { return "Stop Dictation" }
+        if model.dictationState.isActive { return "Cancel Dictation" }
+        return "Start Dictation"
     }
 }

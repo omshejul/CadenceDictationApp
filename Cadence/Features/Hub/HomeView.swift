@@ -5,74 +5,67 @@ struct HomeView: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            SectionHeader(
-                title: "Home",
-                subtitle: "Speak anywhere. Your completed words always have a safe destination.")
-            HStack(spacing: 16) {
-                Button(
-                    model.dictationState.isListening ? "Stop Dictation" : "Start Dictation",
-                    systemImage: model.dictationState.isListening ? "stop.fill" : "mic.fill"
-                ) {
-                    model.dictationState.isListening ? model.stopDictation() : model.startDictation()
-                }
+        VStack(alignment: .leading, spacing: 18) {
+            SectionHeader(title: "Dictate", subtitle: "Hold Fn, speak, then release to paste.")
+            Button(dictationActionTitle, systemImage: dictationIcon) { model.performDictationAction() }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
-                Button("Cancel", systemImage: "xmark") { model.cancelDictation() }
-                    .disabled(model.dictationState == .idle)
-            }
             Label(model.statusMessage, systemImage: statusIcon)
-                .font(.headline)
+                .foregroundStyle(.secondary)
                 .accessibilityLabel("Dictation status: \(model.statusMessage)")
-            Divider()
-            HStack(spacing: 28) {
-                metric("Today", value: wordsToday)
-                metric("Recovered", value: model.recoveryItems.count)
-                metric("History", value: model.history.count)
-            }
-            Divider()
-            Text("Recovery").font(.title2.weight(.semibold))
-            if model.recoveryItems.isEmpty {
-                ContentUnavailableView(
-                    "No words need recovery", systemImage: "checkmark.shield",
-                    description: Text("If an app rejects an insertion, the completed text appears here."))
-            } else {
-                ForEach(model.recoveryItems) { item in
-                    HStack(alignment: .top) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(item.text).lineLimit(2).textSelection(.enabled)
-                            Text(item.reason.rawValue).font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button("Copy") {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(item.text, forType: .string)
-                        }
-                        Button("Retry") { model.retryRecovery(item) }
-                        Button("Delete", role: .destructive) { model.deleteRecovery(item.id) }
-                    }
-                    .padding(.vertical, 6)
+
+            if let latest = model.history.first,
+                let text = latest.finalText ?? latest.rawText
+            {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Last transcript").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Text(text).lineLimit(4).textSelection(.enabled)
+                    Button("Copy") { copy(text) }
                 }
+                .padding(14)
+                .frame(maxWidth: 560, alignment: .leading)
+                .background(CadenceTheme.controlSurface, in: RoundedRectangle(cornerRadius: 12))
+            }
+
+            if let recovery = model.recoveryItems.first {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("Paste needs attention", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                    Text(recovery.text).lineLimit(3).textSelection(.enabled)
+                    HStack {
+                        Button("Retry") { model.retryRecovery(recovery) }
+                        Button("Copy") { copy(recovery.text) }
+                    }
+                }
+                .padding(14)
+                .frame(maxWidth: 560, alignment: .leading)
+                .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
             }
             Spacer()
         }
     }
 
-    private var wordsToday: Int {
-        model.history.filter { Calendar.current.isDateInToday($0.createdAt) }.reduce(0) { $0 + $1.wordCount }
-    }
     private var statusIcon: String {
         switch model.dictationState {
         case .fatalFailure: "xmark.octagon"
         case .recoverableFailure: "exclamationmark.triangle"
+        case .noSpeech: "waveform.slash"
         case .succeeded: "checkmark.circle"
         default: "waveform"
         }
     }
-    private func metric(_ title: String, value: Int) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(value.formatted()).font(.system(size: 28, weight: .semibold, design: .rounded))
-            Text(title).foregroundStyle(.secondary)
-        }
+    private var dictationIcon: String {
+        if model.dictationState.isListening { return "stop.fill" }
+        if model.dictationState.isActive { return "xmark" }
+        return "mic.fill"
+    }
+    private var dictationActionTitle: String {
+        if model.dictationState.isListening { return "Stop Dictation" }
+        if model.dictationState.isActive { return "Cancel Dictation" }
+        return "Start Dictation"
+    }
+    private func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
     }
 }
