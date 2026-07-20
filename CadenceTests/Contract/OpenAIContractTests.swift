@@ -18,6 +18,7 @@ final class OpenAIContractTests: XCTestCase {
         XCTAssertEqual(NoisySpeechFallbackTranscriber.model, "gpt-4o-transcribe")
         XCTAssertEqual(OpenAIRealtimeTranscriber.noisySpeechFallbackDelay, .seconds(2))
         XCTAssertTrue(AVAudioCaptureService.usesSystemVoiceProcessing)
+        XCTAssertTrue(AVAudioCaptureService.prewarmsAuthorizedInput)
     }
 
     func testFR003ReconnectUsesRequiredExponentialSchedule() {

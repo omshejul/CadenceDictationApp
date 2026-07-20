@@ -4,6 +4,7 @@ import Foundation
 
 final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
     static let usesSystemVoiceProcessing = true
+    static let prewarmsAuthorizedInput = true
 
     let levels: AsyncStream<AudioLevel>
     let chunks: AsyncThrowingStream<AudioChunk, Error>
@@ -25,12 +26,13 @@ final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
         chunks = chunk.stream
         levelContinuation = level.continuation
         chunkContinuation = chunk.continuation
+        prewarmAuthorizedInput()
     }
 
     func start(sessionID: SessionID, deviceID: String?) async throws {
         let granted = await requestMicrophoneAccess()
         guard granted else { throw CadenceError.microphoneDenied }
-        await stop()
+        if lock.withLock({ activeSessionID != nil }) { await stop() }
         lock.withLock {
             activeSessionID = sessionID
             sequence = 0
@@ -38,19 +40,32 @@ final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
         do {
             try configureAndStart(sessionID: sessionID, deviceID: deviceID, voiceProcessing: true)
         } catch {
-            tearDownGraph()
+            tearDownGraph(keepingPrepared: false)
             do {
                 try configureAndStart(sessionID: sessionID, deviceID: deviceID, voiceProcessing: false)
             } catch {
-                tearDownGraph()
+                tearDownGraph(keepingPrepared: false)
                 throw CadenceError.microphoneUnavailable
             }
         }
     }
 
     func stop() async {
-        tearDownGraph()
+        tearDownGraph(keepingPrepared: true)
         lock.withLock { activeSessionID = nil }
+    }
+
+    private func prewarmAuthorizedInput() {
+        guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { return }
+        let input = engine.inputNode
+        do {
+            if !input.isVoiceProcessingEnabled {
+                try input.setVoiceProcessingEnabled(true)
+            }
+            engine.prepare()
+        } catch {
+            engine.reset()
+        }
     }
 
     private func configureAndStart(
@@ -83,13 +98,17 @@ final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
         try engine.start()
     }
 
-    private func tearDownGraph() {
+    private func tearDownGraph(keepingPrepared: Bool) {
         if engine.isRunning { engine.stop() }
         if tapInstalled {
             engine.inputNode.removeTap(onBus: 0)
             tapInstalled = false
         }
-        engine.reset()
+        if keepingPrepared {
+            engine.prepare()
+        } else {
+            engine.reset()
+        }
     }
 
     private func requestMicrophoneAccess() async -> Bool {
