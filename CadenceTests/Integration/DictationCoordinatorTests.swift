@@ -26,9 +26,10 @@ final class DictationCoordinatorTests: XCTestCase {
 
     func testFR007FailedInsertionCreatesRecoveryItem() async throws {
         let recovery = MemoryRecoveryStore()
+        let history = MemoryHistoryStore()
         let coordinator = DictationCoordinator(
             audio: FakeAudio(), transcriber: FakeTranscriber(finalText: "safe words"), cleaner: FakeCleaner(),
-            context: FakeContext(), inserter: FakeInserter(confirmed: false), history: MemoryHistoryStore(),
+            context: FakeContext(), inserter: FakeInserter(confirmed: false), history: history,
             recovery: recovery
         )
         await coordinator.start()
@@ -37,7 +38,9 @@ final class DictationCoordinatorTests: XCTestCase {
             return XCTFail("Expected recovery")
         }
         let recovered = try await recovery.pending(now: Date()).first?.text
+        let saved = try await history.search(.recent).first
         XCTAssertEqual(recovered, "Safe words.")
+        XCTAssertEqual(saved?.errorCode, RecoveryReason.insertionUnconfirmed.rawValue)
     }
 
     func testFR003OutOfOrderCompletedItemsAreReconciledBeforeSingleInsertion() async throws {
@@ -162,6 +165,31 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(startCount, 1)
     }
 
+    func testRetriesTransientlyUnavailableInsertionTargetBeforeShowingPreparingState() async {
+        let target = FocusSnapshot(
+            processID: 42, bundleID: "com.openai.codex", appName: "Codex",
+            elementIdentifier: "composer", role: "AXTextArea", subrole: nil,
+            selection: TextRange(location: 0, length: 0), beforeCursor: "", afterCursor: "",
+            nearbyTextHash: nil, clipboardChangeCount: 0, isSecure: false, category: .aiPrompting)
+        let context = TransientFocusContext(target: target)
+        let inserter = FocusCapturingInserter()
+        let coordinator = DictationCoordinator(
+            audio: FakeAudio(), transcriber: FakeTranscriber(finalText: "hello cadence"),
+            cleaner: FakeCleaner(), context: context, inserter: inserter,
+            history: MemoryHistoryStore(), recovery: MemoryRecoveryStore())
+
+        await coordinator.start()
+        await coordinator.stop()
+        _ = await waitForTerminal(coordinator)
+
+        let captured = await inserter.originalFocus
+        let attempts = await context.attempts
+        XCTAssertEqual(captured?.processID, 42)
+        XCTAssertEqual(captured?.bundleID, "com.openai.codex")
+        XCTAssertEqual(captured?.elementIdentifier, "composer")
+        XCTAssertEqual(attempts, 2)
+    }
+
     private func waitForTerminal(_ coordinator: DictationCoordinator) async -> DictationState {
         for _ in 0..<100 {
             let state = await coordinator.state
@@ -252,6 +280,27 @@ private actor SlowContext: ContextReading {
     func snapshot() async -> FocusSnapshot {
         try? await Task.sleep(for: .milliseconds(30))
         return .unavailable
+    }
+}
+
+private actor TransientFocusContext: ContextReading {
+    private let target: FocusSnapshot
+    private(set) var attempts = 0
+
+    init(target: FocusSnapshot) { self.target = target }
+
+    func snapshot() -> FocusSnapshot {
+        attempts += 1
+        return attempts == 1 ? .unavailable : target
+    }
+}
+
+private actor FocusCapturingInserter: TextInserting {
+    private(set) var originalFocus: FocusSnapshot?
+
+    func insert(_ request: InsertionRequest) -> InsertionResult {
+        originalFocus = request.originalFocus
+        return InsertionResult(confirmed: true, strategy: .paste, recoveryReason: nil)
     }
 }
 

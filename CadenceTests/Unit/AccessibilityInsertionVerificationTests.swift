@@ -91,6 +91,36 @@ final class AccessibilityInsertionVerificationTests: XCTestCase {
         XCTAssertTrue(recorded.pastes.isEmpty)
     }
 
+    func testUsesProcessFallbackWhenTheInitialFocusedElementWasUnavailable() async {
+        let initial = FocusSnapshot(
+            processID: 42, bundleID: "com.openai.codex", appName: "Codex",
+            elementIdentifier: nil, role: nil, subrole: nil, selection: nil,
+            beforeCursor: "", afterCursor: "", nearbyTextHash: nil,
+            clipboardChangeCount: 0, isSecure: false, category: .aiPrompting)
+        let restored = focus(processID: 42, bundleID: "com.openai.codex", element: "editor")
+        let context = SequencedInsertionContext([restored])
+        let recorder = InsertionFocusRecorder()
+        let inserter = AccessibilityTextInserter(
+            contextReader: context,
+            forcesPasteFallback: true,
+            ownProcessID: 7,
+            applicationActivator: { _ in false },
+            pasteOverride: { text, processID in
+                await recorder.recordPaste(text: text, processID: processID)
+                return true
+            })
+
+        let result = await inserter.insert(
+            InsertionRequest(
+                insertionID: UUID(), sessionID: SessionID(), text: "fallback text",
+                originalFocus: initial, allowsSelectionReplacement: false))
+
+        XCTAssertTrue(result.confirmed)
+        XCTAssertEqual(result.strategy, .paste)
+        let recorded = await recorder.values()
+        XCTAssertEqual(recorded.pastes, ["fallback text|42"])
+    }
+
     private func focus(
         processID: Int32, bundleID: String, element: String
     ) -> FocusSnapshot {

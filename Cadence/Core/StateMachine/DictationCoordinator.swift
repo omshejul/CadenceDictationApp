@@ -20,6 +20,7 @@ actor DictationCoordinator {
     private var finalizeTask: Task<Void, Never>?
     private var audioChunkCount = 0
     private var audioByteCount = 0
+    private var isStarting = false
 
     private(set) var state: DictationState = .idle
     var partialTranscript: String { transcript.preview }
@@ -52,18 +53,24 @@ actor DictationCoordinator {
     }
 
     func start(language: String = "en", cleanupMode: CleanupMode = .balanced, deviceID: String? = nil) async {
-        guard state == .idle else { return }
+        guard state == .idle, !isStarting else { return }
+        isStarting = true
         observeChunksIfNeeded()
         observeEventsIfNeeded()
 
-        let id = SessionID()
         transcript.reset()
         audioChunkCount = 0
         audioByteCount = 0
         completedSessionID = nil
+        let focus = await captureInsertionFocus()
+        guard state == .idle else {
+            isStarting = false
+            return
+        }
+
+        let id = SessionID()
         state = .preparing(id)
-        let focus = await context.snapshot()
-        guard case .preparing(let current) = state, current == id else { return }
+        isStarting = false
         session = ActiveSession(id: id, language: language, cleanupMode: cleanupMode, focus: focus)
 
         do {
@@ -86,6 +93,15 @@ actor DictationCoordinator {
             await transcriber.cancel()
             state = .fatalFailure(id, .transcriptionFailed(code: "START"))
         }
+    }
+
+    private func captureInsertionFocus() async -> FocusSnapshot {
+        var focus = await context.snapshot()
+        for _ in 0..<7 where focus.elementIdentifier == nil {
+            try? await Task.sleep(for: .milliseconds(35))
+            focus = await context.snapshot()
+        }
+        return focus
     }
 
     func stop() async {
@@ -344,6 +360,7 @@ private struct ActiveSession {
         record.finalText = final
         record.insertionStrategy = insertionResult.strategy
         record.status = insertionResult.confirmed ? "inserted" : "recoverable"
+        record.errorCode = insertionResult.recoveryReason?.rawValue
     }
 }
 

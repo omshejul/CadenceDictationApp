@@ -20,7 +20,7 @@ actor AccessibilityContextReader: ContextReading, SelectionReading {
         guard let app: AXUIElement = copyAttribute(system, kAXFocusedApplicationAttribute),
             let element: AXUIElement = copyAttribute(app, kAXFocusedUIElementAttribute)
         else {
-            return unavailable(changeCount: changeCount)
+            return await unavailable(changeCount: changeCount)
         }
         var pid: pid_t = 0
         AXUIElementGetPid(app, &pid)
@@ -90,11 +90,12 @@ actor AccessibilityContextReader: ContextReading, SelectionReading {
         return .other
     }
 
-    private func unavailable(changeCount: Int) -> FocusSnapshot {
-        FocusSnapshot(
-            processID: nil,
-            bundleID: nil,
-            appName: nil,
+    private func unavailable(changeCount: Int) async -> FocusSnapshot {
+        let application = await MainActor.run { NSWorkspace.shared.frontmostApplication }
+        return FocusSnapshot(
+            processID: application.map { Int32($0.processIdentifier) },
+            bundleID: application?.bundleIdentifier,
+            appName: application?.localizedName,
             elementIdentifier: nil,
             role: nil,
             subrole: nil,

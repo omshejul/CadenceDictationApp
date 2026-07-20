@@ -72,9 +72,9 @@ actor AccessibilityTextInserter: TextInserting {
     }
 
     private func focusMatches(_ before: FocusSnapshot, _ after: FocusSnapshot) -> Bool {
-        before.processID == after.processID
-            && before.elementIdentifier == after.elementIdentifier
-            && before.selection == after.selection
+        guard before.processID == after.processID else { return false }
+        guard let originalElement = before.elementIdentifier else { return true }
+        return originalElement == after.elementIdentifier && before.selection == after.selection
     }
 
     private func resolvedFocus(
