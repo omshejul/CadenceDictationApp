@@ -1,9 +1,6 @@
 {
   "fill" : {
-    "linear-gradient" : [
-      "display-p3:0.11121,0.11273,0.20569,1.00000",
-      "display-p3:0.05099,0.05099,0.14661,1.00000"
-    ],
+    "automatic-gradient" : "display-p3:0.94482,0.47437,0.20081,1.00000",
     "orientation" : {
       "start" : {
         "x" : 0.5,
@@ -19,8 +16,11 @@
     {
       "layers" : [
         {
-          "image-name" : "g3 2.svg",
-          "name" : "g3 2",
+          "fill" : {
+            "solid" : "srgb:1.00000,1.00000,1.00000,1.00000"
+          },
+          "image-name" : "g3.svg",
+          "name" : "g3",
           "position" : {
             "scale" : 35,
             "translation-in-points" : [
