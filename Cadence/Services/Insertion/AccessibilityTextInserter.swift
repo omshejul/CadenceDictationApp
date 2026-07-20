@@ -11,20 +11,37 @@ actor AccessibilityTextInserter: TextInserting {
 
     private let contextReader: any ContextReading
     private let forcesPasteFallback: Bool
+    private let ownProcessID: Int32
+    private let applicationActivator: @Sendable (Int32) async -> Bool
+    private let pasteOverride: (@Sendable (String, Int32?) async -> Bool)?
     private var completedIDs: Set<UUID> = []
 
-    init(contextReader: any ContextReading, forcesPasteFallback: Bool = false) {
+    init(
+        contextReader: any ContextReading,
+        forcesPasteFallback: Bool = false,
+        ownProcessID: Int32 = Int32(ProcessInfo.processInfo.processIdentifier),
+        applicationActivator: @escaping @Sendable (Int32) async -> Bool =
+            AccessibilityTextInserter.activateApplication,
+        pasteOverride: (@Sendable (String, Int32?) async -> Bool)? = nil
+    ) {
         self.contextReader = contextReader
         self.forcesPasteFallback = forcesPasteFallback
+        self.ownProcessID = ownProcessID
+        self.applicationActivator = applicationActivator
+        self.pasteOverride = pasteOverride
     }
 
     func insert(_ request: InsertionRequest) async -> InsertionResult {
         guard !completedIDs.contains(request.insertionID) else {
             return InsertionResult(confirmed: true, strategy: .accessibility, recoveryReason: nil)
         }
-        let current = await contextReader.snapshot()
-        guard !current.isSecure else { return failed(.secureField) }
-        guard focusMatches(request.originalFocus, current) else {
+        guard !request.originalFocus.isSecure else { return failed(.secureField) }
+        let observedFocus = await contextReader.snapshot()
+        guard !observedFocus.isSecure else { return failed(.secureField) }
+        guard
+            let current = await resolvedFocus(
+                original: request.originalFocus, observed: observedFocus)
+        else {
             await copyToClipboard(request.text)
             return failed(.focusChanged, strategy: .clipboardRecovery)
         }
@@ -58,6 +75,34 @@ actor AccessibilityTextInserter: TextInserting {
         before.processID == after.processID
             && before.elementIdentifier == after.elementIdentifier
             && before.selection == after.selection
+    }
+
+    private func resolvedFocus(
+        original: FocusSnapshot, observed: FocusSnapshot
+    ) async -> FocusSnapshot? {
+        if focusMatches(original, observed) { return observed }
+
+        // A non-activating capsule should preserve focus, but macOS can briefly make Cadence
+        // the focused application while a menu or app window is being dismissed. Only reclaim
+        // focus from Cadence itself so an intentional switch to a third application is respected.
+        guard observed.processID == ownProcessID,
+            let targetProcessID = original.processID,
+            targetProcessID != ownProcessID,
+            await applicationActivator(targetProcessID)
+        else { return nil }
+
+        for attempt in 0..<12 {
+            if attempt > 0 { try? await Task.sleep(for: .milliseconds(50)) }
+            let restored = await contextReader.snapshot()
+            if focusMatches(original, restored) { return restored }
+            if let processID = restored.processID,
+                processID != ownProcessID,
+                processID != targetProcessID
+            {
+                return nil
+            }
+        }
+        return nil
     }
 
     private func directInsert(
@@ -101,6 +146,12 @@ actor AccessibilityTextInserter: TextInserting {
     }
 
     private func paste(_ text: String, targetProcessID: Int32?) async -> Bool {
+        if let pasteOverride { return await pasteOverride(text, targetProcessID) }
+
+        if let targetProcessID {
+            let current = await contextReader.snapshot()
+            guard current.processID == targetProcessID else { return false }
+        }
         let beforeValue = focusedValue()
         let snapshot = await MainActor.run {
             () -> (items: [[NSPasteboard.PasteboardType: Data]], count: Int) in
@@ -125,17 +176,8 @@ actor AccessibilityTextInserter: TextInserting {
         else { return false }
         down.flags = .maskCommand
         up.flags = .maskCommand
-        if let targetProcessID {
-            _ = await MainActor.run {
-                NSRunningApplication(processIdentifier: pid_t(targetProcessID))?.activate()
-            }
-            try? await Task.sleep(for: .milliseconds(40))
-            down.postToPid(pid_t(targetProcessID))
-            up.postToPid(pid_t(targetProcessID))
-        } else {
-            down.post(tap: .cghidEventTap)
-            up.post(tap: .cghidEventTap)
-        }
+        down.post(tap: .cghidEventTap)
+        up.post(tap: .cghidEventTap)
         try? await Task.sleep(for: .milliseconds(160))
         let afterValue = focusedValue()
         let confirmed: Bool
@@ -159,6 +201,15 @@ actor AccessibilityTextInserter: TextInserting {
             if !restored.isEmpty { pasteboard.writeObjects(restored) }
         }
         return confirmed
+    }
+
+    private static func activateApplication(_ processID: Int32) async -> Bool {
+        await MainActor.run {
+            guard let application = NSRunningApplication(processIdentifier: pid_t(processID)) else {
+                return false
+            }
+            return application.activate()
+        }
     }
 
     private func focusedValue() -> String? {

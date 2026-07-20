@@ -33,4 +33,100 @@ final class AccessibilityInsertionVerificationTests: XCTestCase {
                 beforeValue: "short", insertionRange: TextRange(location: 6, length: 0),
                 insertedText: "!"))
     }
+
+    func testRestoresOriginalFocusWhenCadenceTemporarilyOwnsFocus() async {
+        let target = focus(processID: 42, bundleID: "com.openai.codex", element: "editor")
+        let cadence = focus(processID: 7, bundleID: "com.omshejul.cadence", element: "capsule")
+        let context = SequencedInsertionContext([cadence, target])
+        let recorder = InsertionFocusRecorder()
+        let inserter = AccessibilityTextInserter(
+            contextReader: context,
+            forcesPasteFallback: true,
+            ownProcessID: 7,
+            applicationActivator: { processID in
+                await recorder.recordActivation(processID)
+                return true
+            },
+            pasteOverride: { text, processID in
+                await recorder.recordPaste(text: text, processID: processID)
+                return true
+            })
+
+        let result = await inserter.insert(
+            InsertionRequest(
+                insertionID: UUID(), sessionID: SessionID(), text: "restored text",
+                originalFocus: target, allowsSelectionReplacement: false))
+
+        XCTAssertEqual(
+            result,
+            InsertionResult(confirmed: true, strategy: .paste, recoveryReason: nil))
+        let recorded = await recorder.values()
+        XCTAssertEqual(recorded.activations, [42])
+        XCTAssertEqual(recorded.pastes, ["restored text|42"])
+    }
+
+    func testDoesNotStealFocusBackFromAnotherExternalApplication() async {
+        let target = focus(processID: 42, bundleID: "com.openai.codex", element: "editor")
+        let other = focus(processID: 99, bundleID: "com.apple.TextEdit", element: "document")
+        let context = SequencedInsertionContext([other])
+        let recorder = InsertionFocusRecorder()
+        let inserter = AccessibilityTextInserter(
+            contextReader: context,
+            forcesPasteFallback: true,
+            ownProcessID: 7,
+            applicationActivator: { processID in
+                await recorder.recordActivation(processID)
+                return true
+            },
+            pasteOverride: { _, _ in true })
+
+        let result = await inserter.insert(
+            InsertionRequest(
+                insertionID: UUID(), sessionID: SessionID(), text: "do not paste",
+                originalFocus: target, allowsSelectionReplacement: false))
+
+        XCTAssertEqual(result.recoveryReason, .focusChanged)
+        let recorded = await recorder.values()
+        XCTAssertTrue(recorded.activations.isEmpty)
+        XCTAssertTrue(recorded.pastes.isEmpty)
+    }
+
+    private func focus(
+        processID: Int32, bundleID: String, element: String
+    ) -> FocusSnapshot {
+        FocusSnapshot(
+            processID: processID, bundleID: bundleID, appName: bundleID,
+            elementIdentifier: element, role: "AXTextArea", subrole: nil,
+            selection: TextRange(location: 0, length: 0), beforeCursor: "", afterCursor: "",
+            nearbyTextHash: nil, clipboardChangeCount: 0, isSecure: false, category: .other)
+    }
+}
+
+private actor SequencedInsertionContext: ContextReading {
+    private let snapshots: [FocusSnapshot]
+    private var index = 0
+
+    init(_ snapshots: [FocusSnapshot]) { self.snapshots = snapshots }
+
+    func snapshot() -> FocusSnapshot {
+        guard !snapshots.isEmpty else { return .unavailable }
+        let value = snapshots[min(index, snapshots.count - 1)]
+        index += 1
+        return value
+    }
+}
+
+private actor InsertionFocusRecorder {
+    private var activations: [Int32] = []
+    private var pastes: [String] = []
+
+    func recordActivation(_ processID: Int32) { activations.append(processID) }
+
+    func recordPaste(text: String, processID: Int32?) {
+        pastes.append("\(text)|\(processID.map(String.init) ?? "nil")")
+    }
+
+    func values() -> (activations: [Int32], pastes: [String]) {
+        (activations, pastes)
+    }
 }
