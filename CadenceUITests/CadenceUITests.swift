@@ -21,7 +21,11 @@ final class CadenceUITests: XCTestCase {
         editor.typeText("Cadence baseline ")
 
         let inserted = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "value CONTAINS %@", marker), object: editor)
+            predicate: NSPredicate { _, _ in
+                let detail = try? String(contentsOf: resultURL, encoding: .utf8)
+                return detail?.contains("result confirmed=true") == true
+                    && detail?.contains("markerObserved=true") == true
+            }, object: resultURL)
         let waitResult = XCTWaiter.wait(for: [inserted], timeout: 8)
         if waitResult != .completed {
             let detail = (try? String(contentsOf: resultURL, encoding: .utf8)) ?? "no smoke result"

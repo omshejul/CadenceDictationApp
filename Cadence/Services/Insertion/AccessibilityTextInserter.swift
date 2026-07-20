@@ -3,6 +3,12 @@ import ApplicationServices
 import Foundation
 
 actor AccessibilityTextInserter: TextInserting {
+    private enum DirectInsertionOutcome {
+        case confirmed
+        case unavailable
+        case unconfirmedAfterMutation
+    }
+
     private let contextReader: any ContextReading
     private var completedIDs: Set<UUID> = []
 
@@ -21,11 +27,20 @@ actor AccessibilityTextInserter: TextInserting {
             return failed(.focusChanged, strategy: .clipboardRecovery)
         }
         let policy = InsertionAdapterCatalog.policy(for: current.bundleID)
-        if policy.allowsAccessibility,
-            directInsert(request.text, allowsSelectionReplacement: request.allowsSelectionReplacement)
-        {
-            completedIDs.insert(request.insertionID)
-            return InsertionResult(confirmed: true, strategy: .accessibility, recoveryReason: nil)
+        if policy.allowsAccessibility {
+            switch await directInsert(
+                request.text, allowsSelectionReplacement: request.allowsSelectionReplacement)
+            {
+            case .confirmed:
+                completedIDs.insert(request.insertionID)
+                return InsertionResult(
+                    confirmed: true, strategy: .accessibility, recoveryReason: nil)
+            case .unconfirmedAfterMutation:
+                await copyToClipboard(request.text)
+                return failed(.insertionUnconfirmed, strategy: .clipboardRecovery)
+            case .unavailable:
+                break
+            }
         }
         if policy.allowsPaste, await paste(request.text) {
             completedIDs.insert(request.insertionID)
@@ -41,27 +56,44 @@ actor AccessibilityTextInserter: TextInserting {
             && before.selection == after.selection
     }
 
-    private func directInsert(_ text: String, allowsSelectionReplacement: Bool) -> Bool {
+    private func directInsert(
+        _ text: String, allowsSelectionReplacement: Bool
+    ) async -> DirectInsertionOutcome {
         let system = AXUIElementCreateSystemWide()
         guard let app: AXUIElement = copyAttribute(system, kAXFocusedApplicationAttribute),
             let element: AXUIElement = copyAttribute(app, kAXFocusedUIElementAttribute),
-            let range = readRange(element)
-        else { return false }
+            var insertionRange = readRange(element),
+            let beforeValue: String = copyAttribute(element, kAXValueAttribute)
+        else { return .unavailable }
         var settable = DarwinBoolean(false)
         guard
             AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &settable)
                 == .success,
             settable.boolValue
-        else { return false }
-        if range.length > 0, !allowsSelectionReplacement {
-            var collapsed = CFRange(location: range.location + range.length, length: 0)
+        else { return .unavailable }
+        if insertionRange.length > 0, !allowsSelectionReplacement {
+            insertionRange = TextRange(
+                location: insertionRange.location + insertionRange.length, length: 0)
+            var collapsed = CFRange(location: insertionRange.location, length: 0)
             guard let collapsedValue = AXValueCreate(.cfRange, &collapsed),
                 AXUIElementSetAttributeValue(
                     element, kAXSelectedTextRangeAttribute as CFString, collapsedValue) == .success
-            else { return false }
+            else { return .unavailable }
         }
-        return AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFString)
-            == .success
+        guard
+            let expectedValue = AccessibilityInsertionVerification.expectedValue(
+                beforeValue: beforeValue, insertionRange: insertionRange, insertedText: text)
+        else { return .unavailable }
+        guard
+            AXUIElementSetAttributeValue(
+                element, kAXSelectedTextAttribute as CFString, text as CFString) == .success
+        else { return .unavailable }
+        for attempt in 0..<4 {
+            let afterValue: String? = copyAttribute(element, kAXValueAttribute)
+            if afterValue == expectedValue { return .confirmed }
+            if attempt < 3 { try? await Task.sleep(for: .milliseconds(20)) }
+        }
+        return .unconfirmedAfterMutation
     }
 
     private func paste(_ text: String) async -> Bool {
@@ -128,5 +160,18 @@ actor AccessibilityTextInserter: TextInserting {
         strategy: InsertionStrategy = .clipboardRecovery
     ) -> InsertionResult {
         InsertionResult(confirmed: false, strategy: strategy, recoveryReason: reason)
+    }
+}
+
+enum AccessibilityInsertionVerification {
+    static func expectedValue(
+        beforeValue: String, insertionRange: TextRange, insertedText: String
+    ) -> String? {
+        let value = beforeValue as NSString
+        let range = NSRange(location: insertionRange.location, length: insertionRange.length)
+        guard range.location >= 0, range.length >= 0, NSMaxRange(range) <= value.length else {
+            return nil
+        }
+        return value.replacingCharacters(in: range, with: insertedText)
     }
 }

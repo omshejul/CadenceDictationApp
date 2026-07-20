@@ -65,8 +65,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                         "Cadence insertion smoke result confirmed=%@ strategy=%@ reason=%@",
                         result.confirmed.description, result.strategy.rawValue,
                         result.recoveryReason?.rawValue ?? "none")
+                    try? await Task.sleep(for: .milliseconds(100))
+                    let postInsertionFocus = await context.snapshot()
+                    let markerObserved =
+                        postInsertionFocus.beforeCursor.contains(marker)
+                        || postInsertionFocus.afterCursor.contains(marker)
                     recordInsertionSmoke(
-                        "result confirmed=\(result.confirmed) strategy=\(result.strategy.rawValue) reason=\(result.recoveryReason?.rawValue ?? "none")"
+                        "result confirmed=\(result.confirmed) strategy=\(result.strategy.rawValue) reason=\(result.recoveryReason?.rawValue ?? "none") markerObserved=\(markerObserved)"
                     )
                     return
                 }
