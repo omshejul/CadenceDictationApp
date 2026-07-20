@@ -1,0 +1,134 @@
+@preconcurrency import AVFoundation
+import Foundation
+
+final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
+    let levels: AsyncStream<AudioLevel>
+    let chunks: AsyncThrowingStream<AudioChunk, Error>
+    private let levelContinuation: AsyncStream<AudioLevel>.Continuation
+    private let chunkContinuation: AsyncThrowingStream<AudioChunk, Error>.Continuation
+    private let engine = AVAudioEngine()
+    private let conversionQueue = DispatchQueue(
+        label: "com.omshejul.cadence.audio-conversion", qos: .userInteractive)
+    private let lock = NSLock()
+    private var activeSessionID: SessionID?
+    private var sequence = 0
+    private var lastLevelTime = ContinuousClock.now
+
+    init() {
+        let level = AsyncStream<AudioLevel>.makeStream(bufferingPolicy: .bufferingNewest(3))
+        let chunk = AsyncThrowingStream<AudioChunk, Error>.makeStream(bufferingPolicy: .bufferingNewest(40))
+        levels = level.stream
+        chunks = chunk.stream
+        levelContinuation = level.continuation
+        chunkContinuation = chunk.continuation
+    }
+
+    func start(sessionID: SessionID, deviceID: String?) async throws {
+        _ = deviceID
+        let granted = await requestMicrophoneAccess()
+        guard granted else { throw CadenceError.microphoneDenied }
+        await stop()
+        lock.withLock {
+            activeSessionID = sessionID
+            sequence = 0
+        }
+        let input = engine.inputNode
+        let format = input.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else { throw CadenceError.microphoneUnavailable }
+        input.installTap(onBus: 0, bufferSize: 1_200, format: format) { [weak self] buffer, _ in
+            self?.enqueue(buffer, sourceFormat: format, sessionID: sessionID)
+        }
+        engine.prepare()
+        do { try engine.start() } catch { throw CadenceError.microphoneUnavailable }
+    }
+
+    func stop() async {
+        if engine.isRunning { engine.stop() }
+        engine.inputNode.removeTap(onBus: 0)
+        lock.withLock { activeSessionID = nil }
+    }
+
+    private func requestMicrophoneAccess() async -> Bool {
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized: true
+        case .notDetermined: await AVCaptureDevice.requestAccess(for: .audio)
+        default: false
+        }
+    }
+
+    private func enqueue(_ buffer: AVAudioPCMBuffer, sourceFormat: AVAudioFormat, sessionID: SessionID) {
+        guard let clone = AVAudioPCMBuffer(pcmFormat: sourceFormat, frameCapacity: buffer.frameLength) else {
+            return
+        }
+        clone.frameLength = buffer.frameLength
+        if let source = buffer.floatChannelData, let destination = clone.floatChannelData {
+            for channel in 0..<Int(sourceFormat.channelCount) {
+                destination[channel].update(from: source[channel], count: Int(buffer.frameLength))
+            }
+        }
+        let box = AudioBufferBox(clone)
+        conversionQueue.async { [weak self] in self?.convert(box.buffer, sessionID: sessionID) }
+    }
+
+    private func convert(_ input: AVAudioPCMBuffer, sessionID: SessionID) {
+        guard lock.withLock({ activeSessionID == sessionID }) else { return }
+        guard
+            let target = AVAudioFormat(
+                commonFormat: .pcmFormatInt16,
+                sampleRate: 24_000,
+                channels: 1,
+                interleaved: true
+            ), let converter = AVAudioConverter(from: input.format, to: target)
+        else { return }
+        let ratio = 24_000 / input.format.sampleRate
+        let capacity = AVAudioFrameCount(ceil(Double(input.frameLength) * ratio))
+        guard let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: max(capacity, 1)) else {
+            return
+        }
+        do {
+            try converter.convert(to: output, from: input)
+        } catch { return }
+        guard output.frameLength > 0,
+            let audioBuffer = output.audioBufferList.pointee.mBuffers.mData
+        else { return }
+        let byteCount = Int(output.frameLength) * MemoryLayout<Int16>.size
+        let data = Data(bytes: audioBuffer, count: byteCount)
+        let currentSequence = lock.withLock {
+            sequence += 1
+            return sequence
+        }
+        chunkContinuation.yield(AudioChunk(sessionID: sessionID, sequence: currentSequence, pcm16: data))
+        publishLevel(input)
+    }
+
+    private func publishLevel(_ buffer: AVAudioPCMBuffer) {
+        let now = ContinuousClock.now
+        guard now - lastLevelTime >= .milliseconds(33), let samples = buffer.floatChannelData?[0] else {
+            return
+        }
+        lastLevelTime = now
+        let count = Int(buffer.frameLength)
+        guard count > 0 else { return }
+        var sum: Float = 0
+        var peak: Float = 0
+        for index in 0..<count {
+            let value = abs(samples[index])
+            sum += value * value
+            peak = max(peak, value)
+        }
+        levelContinuation.yield(AudioLevel(rms: sqrt(sum / Float(count)), peak: peak))
+    }
+}
+
+private final class AudioBufferBox: @unchecked Sendable {
+    let buffer: AVAudioPCMBuffer
+    init(_ buffer: AVAudioPCMBuffer) { self.buffer = buffer }
+}
+
+extension NSLock {
+    fileprivate func withLock<T>(_ body: () throws -> T) rethrows -> T {
+        lock()
+        defer { unlock() }
+        return try body()
+    }
+}

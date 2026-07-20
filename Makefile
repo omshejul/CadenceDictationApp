@@ -1,0 +1,28 @@
+.PHONY: bootstrap build test test-fast test-ui lint run package clean
+
+bootstrap:
+	@Scripts/bootstrap.sh
+
+build: bootstrap
+	@Scripts/build.sh
+
+test: bootstrap
+	@Scripts/test.sh all
+
+test-fast: bootstrap
+	@Scripts/test.sh fast
+
+test-ui: bootstrap
+	@Scripts/test.sh ui
+
+lint:
+	@Scripts/lint.sh
+
+run: build
+	@Scripts/run-dev.sh
+
+package: build
+	@Scripts/package.sh
+
+clean:
+	@rm -rf DerivedData build

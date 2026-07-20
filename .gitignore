@@ -1,0 +1,12 @@
+Cadence.xcodeproj/
+DerivedData/
+.build/
+build/
+*.xcuserstate
+xcuserdata/
+.DS_Store
+*.dSYM
+*.app
+*.zip
+.env
+

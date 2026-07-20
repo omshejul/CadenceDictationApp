@@ -1,0 +1,73 @@
+name: Cadence
+options:
+  bundleIdPrefix: com.omshejul
+  deploymentTarget:
+    macOS: "14.4"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+    CLANG_ENABLE_MODULES: YES
+    ENABLE_HARDENED_RUNTIME: YES
+    CODE_SIGN_STYLE: Automatic
+    GENERATE_INFOPLIST_FILE: NO
+targets:
+  Cadence:
+    type: application
+    platform: macOS
+    sources:
+      - path: Cadence
+    configFiles:
+      Debug: Config/Debug.xcconfig
+      Release: Config/Release.xcconfig
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.omshejul.cadence
+        INFOPLIST_FILE: Config/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Config/Cadence.entitlements
+        PRODUCT_NAME: Cadence
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks"
+    dependencies:
+      - sdk: AVFoundation.framework
+      - sdk: AppKit.framework
+      - sdk: ApplicationServices.framework
+      - sdk: CoreAudio.framework
+      - sdk: Security.framework
+      - sdk: libsqlite3.tbd
+  CadenceTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: CadenceTests
+    dependencies:
+      - target: Cadence
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.omshejul.cadence.tests
+        GENERATE_INFOPLIST_FILE: YES
+  CadenceUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources:
+      - path: CadenceUITests
+    dependencies:
+      - target: Cadence
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.omshejul.cadence.uitests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Cadence:
+    build:
+      targets:
+        Cadence: all
+        CadenceTests: [test]
+        CadenceUITests: [test]
+    test:
+      gatherCoverageData: true
+      targets:
+        - CadenceTests
+        - CadenceUITests
+

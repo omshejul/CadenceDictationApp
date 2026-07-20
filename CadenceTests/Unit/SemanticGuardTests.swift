@@ -1,0 +1,35 @@
+import XCTest
+
+@testable import Cadence
+
+final class SemanticGuardTests: XCTestCase {
+    func testFR004PreservesCriticalEntitiesAndNegation() {
+        let original = "do not email om@example.com about $42 on 2026-07-20"
+        let protected = SemanticGuard.protect(original)
+        let candidate = protected.text.replacingOccurrences(of: "do not email", with: "Do not email") + "."
+        let restored = SemanticGuard.validateAndRestore(
+            candidate: candidate,
+            original: original,
+            protected: protected,
+            mode: .balanced
+        )
+        XCTAssertEqual(restored, "Do not email om@example.com about $42 on 2026-07-20.")
+    }
+
+    func testFR004RejectsLostNegation() {
+        let original = "do not publish this"
+        let protected = SemanticGuard.protect(original)
+        XCTAssertNil(
+            SemanticGuard.validateAndRestore(
+                candidate: "publish this",
+                original: original,
+                protected: protected,
+                mode: .balanced
+            )
+        )
+    }
+
+    func testFR004FallbackIsDeterministic() {
+        XCTAssertEqual(SemanticGuard.localFallback("  hello   cadence  "), "Hello cadence.")
+    }
+}
