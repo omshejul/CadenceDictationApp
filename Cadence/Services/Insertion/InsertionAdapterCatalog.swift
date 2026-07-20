@@ -23,6 +23,7 @@ enum InsertionAdapterCatalog {
         "notion.id": .init(allowsAccessibility: false, allowsPaste: true),
         "com.microsoft.VSCode": .init(allowsAccessibility: false, allowsPaste: true),
         "com.todesktop.230313mzl4w4u92": .init(allowsAccessibility: false, allowsPaste: true),
+        "com.openai.codex": .init(allowsAccessibility: false, allowsPaste: true),
         "com.apple.dt.Xcode": standard,
         "com.apple.Terminal": .init(allowsAccessibility: false, allowsPaste: true),
         "com.googlecode.iterm2": .init(allowsAccessibility: false, allowsPaste: true),

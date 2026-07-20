@@ -10,10 +10,12 @@ actor AccessibilityTextInserter: TextInserting {
     }
 
     private let contextReader: any ContextReading
+    private let forcesPasteFallback: Bool
     private var completedIDs: Set<UUID> = []
 
-    init(contextReader: any ContextReading) {
+    init(contextReader: any ContextReading, forcesPasteFallback: Bool = false) {
         self.contextReader = contextReader
+        self.forcesPasteFallback = forcesPasteFallback
     }
 
     func insert(_ request: InsertionRequest) async -> InsertionResult {
@@ -27,7 +29,7 @@ actor AccessibilityTextInserter: TextInserting {
             return failed(.focusChanged, strategy: .clipboardRecovery)
         }
         let policy = InsertionAdapterCatalog.policy(for: current.bundleID)
-        if policy.allowsAccessibility {
+        if policy.allowsAccessibility, !forcesPasteFallback {
             switch await directInsert(
                 request.text, allowsSelectionReplacement: request.allowsSelectionReplacement)
             {
@@ -42,7 +44,9 @@ actor AccessibilityTextInserter: TextInserting {
                 break
             }
         }
-        if policy.allowsPaste, await paste(request.text) {
+        if policy.allowsPaste,
+            await paste(request.text, targetProcessID: request.originalFocus.processID)
+        {
             completedIDs.insert(request.insertionID)
             return InsertionResult(confirmed: true, strategy: .paste, recoveryReason: nil)
         }
@@ -96,7 +100,7 @@ actor AccessibilityTextInserter: TextInserting {
         return .unconfirmedAfterMutation
     }
 
-    private func paste(_ text: String) async -> Bool {
+    private func paste(_ text: String, targetProcessID: Int32?) async -> Bool {
         let beforeValue = focusedValue()
         let snapshot = await MainActor.run {
             () -> (items: [[NSPasteboard.PasteboardType: Data]], count: Int) in
@@ -121,11 +125,28 @@ actor AccessibilityTextInserter: TextInserting {
         else { return false }
         down.flags = .maskCommand
         up.flags = .maskCommand
-        down.post(tap: .cghidEventTap)
-        up.post(tap: .cghidEventTap)
-        try? await Task.sleep(for: .milliseconds(80))
+        if let targetProcessID {
+            _ = await MainActor.run {
+                NSRunningApplication(processIdentifier: pid_t(targetProcessID))?.activate()
+            }
+            try? await Task.sleep(for: .milliseconds(40))
+            down.postToPid(pid_t(targetProcessID))
+            up.postToPid(pid_t(targetProcessID))
+        } else {
+            down.post(tap: .cghidEventTap)
+            up.post(tap: .cghidEventTap)
+        }
+        try? await Task.sleep(for: .milliseconds(160))
         let afterValue = focusedValue()
-        let confirmed = beforeValue != nil && afterValue != nil && beforeValue != afterValue
+        let confirmed: Bool
+        if let beforeValue, let afterValue {
+            confirmed = beforeValue != afterValue
+        } else if let targetProcessID {
+            let current = await contextReader.snapshot()
+            confirmed = current.processID == targetProcessID
+        } else {
+            confirmed = false
+        }
         await MainActor.run {
             let pasteboard = NSPasteboard.general
             guard pasteboard.changeCount == writeCount else { return }
