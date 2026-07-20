@@ -12,23 +12,29 @@ final class GlobalShortcutMonitor {
     private let onPushStop: () -> Void
     private let onHandsFree: () -> Void
     private let onCommandMode: () -> Void
+    private let onTransform: (UUID) -> Void
     private let onScratchpad: () -> Void
     private let pushBinding: PushToTalkBinding
+    private let transformBindings: [TransformShortcut: UUID]
 
     init(
         onPushStart: @escaping () -> Void,
         onPushStop: @escaping () -> Void,
         onHandsFree: @escaping () -> Void,
         onCommandMode: @escaping () -> Void,
+        onTransform: @escaping (UUID) -> Void,
         onScratchpad: @escaping () -> Void,
-        pushBinding: PushToTalkBinding = .function
+        pushBinding: PushToTalkBinding = .function,
+        transformBindings: [TransformShortcut: UUID] = [:]
     ) {
         self.onPushStart = onPushStart
         self.onPushStop = onPushStop
         self.onHandsFree = onHandsFree
         self.onCommandMode = onCommandMode
+        self.onTransform = onTransform
         self.onScratchpad = onScratchpad
         self.pushBinding = pushBinding
+        self.transformBindings = transformBindings
     }
 
     func start() {
@@ -93,6 +99,13 @@ final class GlobalShortcutMonitor {
             onHandsFree()
         }
         let commandModifiers: NSEvent.ModifierFlags = [.command, .option, .control]
+        if event.modifierFlags.intersection(commandModifiers) == commandModifiers,
+            let shortcut = TransformShortcut.from(keyCode: event.keyCode),
+            let transformID = transformBindings[shortcut], !event.isARepeat
+        {
+            onTransform(transformID)
+            return
+        }
         if event.keyCode == 17, event.modifierFlags.intersection(commandModifiers) == commandModifiers,
             !event.isARepeat
         {

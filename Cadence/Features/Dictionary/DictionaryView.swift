@@ -12,6 +12,25 @@ struct DictionaryView: View {
             SectionHeader(
                 title: "Dictionary",
                 subtitle: "Teach Cadence names and technical terms. Matching ignores case.")
+            if !model.dictionarySuggestions.isEmpty {
+                GroupBox("Suggested from repeated corrections") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(model.dictionarySuggestions) { suggestion in
+                            HStack {
+                                Text(suggestion.spokenForm)
+                                Image(systemName: "arrow.right")
+                                Text(suggestion.desiredOutput).fontWeight(.medium)
+                                Text("\(suggestion.observationCount) corrections")
+                                    .font(.caption).foregroundStyle(.secondary)
+                                Spacer()
+                                Button("Add") { model.acceptDictionarySuggestion(suggestion) }
+                                    .buttonStyle(.borderedProminent)
+                                Button("Dismiss") { model.dismissDictionarySuggestion(suggestion) }
+                            }
+                        }
+                    }
+                }
+            }
             HStack {
                 TextField("Spoken form", text: $spoken)
                 TextField("Desired output", text: $output)

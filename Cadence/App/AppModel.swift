@@ -41,6 +41,12 @@ final class AppModel: ObservableObject {
             rawValue: UserDefaults.standard.string(forKey: "pushToTalkBinding") ?? "fn") ?? .function
     @Published private(set) var shortcutMessage = ""
 
+    var dictionarySuggestions: [DictionarySuggestion] {
+        DictionarySuggestionEngine.suggestions(
+            observations: personalization.correctionObservations,
+            existingDictionary: personalization.dictionary)
+    }
+
     let credentialStore: any CredentialStoring
     private let historyStore: any HistoryPersisting
     private let recoveryStore: any RecoveryPersisting
@@ -108,13 +114,28 @@ final class AppModel: ObservableObject {
             onPushStop: { [weak self] in self?.stopDictation() },
             onHandsFree: { [weak self] in self?.toggleHandsFree() },
             onCommandMode: { [weak self] in self?.prepareDefaultTransform() },
+            onTransform: { [weak self] id in
+                guard let preset = self?.personalization.transforms.first(where: { $0.id == id }) else {
+                    return
+                }
+                self?.prepareTransform(preset)
+            },
             onScratchpad: { NotificationCenter.default.post(name: .cadenceOpenScratchpad, object: nil) },
-            pushBinding: pushToTalkBinding
+            pushBinding: pushToTalkBinding,
+            transformBindings: configuredTransformBindings
         )
         shortcutMonitor?.start()
     }
 
     deinit { pollTask?.cancel() }
+
+    private var configuredTransformBindings: [TransformShortcut: UUID] {
+        personalization.transforms.reduce(into: [:]) { result, preset in
+            if preset.isEnabled, let shortcut = preset.shortcut, result[shortcut] == nil {
+                result[shortcut] = preset.id
+            }
+        }
+    }
 
     func startDictation() {
         switch dictationState {
@@ -149,12 +170,28 @@ final class AppModel: ObservableObject {
         if handsFree {
             startDictation()
             handsFreeCapTask = Task {
-                try? await Task.sleep(for: .seconds(19 * 60))
-                guard !Task.isCancelled else { return }
-                statusMessage = "Hands-free stops in one minute"
-                try? await Task.sleep(for: .seconds(60))
-                guard !Task.isCancelled else { return }
-                stopDictation()
+                for elapsedSeconds in 1...HandsFreeSessionPolicy.maximumSecond {
+                    try? await Task.sleep(for: .seconds(1))
+                    guard !Task.isCancelled, handsFree else { return }
+                    let devices = AudioDeviceCatalog.inputDevices()
+                    guard
+                        HandsFreeSessionPolicy.selectedDeviceIsAvailable(
+                            selectedAudioDeviceID, devices: devices)
+                    else {
+                        selectedAudioDeviceID = nil
+                        handsFree = false
+                        utilityMessage =
+                            "The selected microphone disconnected. Captured speech is being finished safely."
+                        await coordinator.stop()
+                        return
+                    }
+                    if elapsedSeconds == HandsFreeSessionPolicy.warningSecond {
+                        statusMessage = "Hands-free stops in one minute"
+                    }
+                }
+                guard !Task.isCancelled, handsFree else { return }
+                handsFree = false
+                await coordinator.stop()
             }
         } else {
             stopDictation()
@@ -350,10 +387,50 @@ final class AppModel: ObservableObject {
             do {
                 try await personalizationStore.update(value)
                 personalization = value
+                configureShortcutMonitor()
                 statusMessage = "Saved"
             } catch {
                 personalization = await personalizationStore.load()
                 statusMessage = "Could not save because an entry conflicts."
+            }
+        }
+    }
+
+    func recordCorrection(spokenForm: String, desiredOutput: String) {
+        let spoken = spokenForm.trimmed
+        let output = desiredOutput.trimmed
+        guard !spoken.isEmpty, !output.isEmpty, spoken != output else {
+            statusMessage = "A correction needs different spoken and desired text."
+            return
+        }
+        savePersonalization { snapshot in
+            snapshot.correctionObservations.append(
+                CorrectionObservation(
+                    id: UUID(), spokenForm: spoken, desiredOutput: output, createdAt: Date()))
+            if snapshot.correctionObservations.count > 2_000 {
+                snapshot.correctionObservations.removeFirst(
+                    snapshot.correctionObservations.count - 2_000)
+            }
+        }
+        statusMessage = "Correction recorded locally. Repeated corrections become suggestions."
+    }
+
+    func acceptDictionarySuggestion(_ suggestion: DictionarySuggestion) {
+        savePersonalization { snapshot in
+            snapshot.dictionary.append(
+                DictionaryEntry(
+                    id: UUID(), spokenForm: suggestion.spokenForm,
+                    output: suggestion.desiredOutput, isEnabled: true))
+            snapshot.correctionObservations.removeAll {
+                DictionarySuggestionEngine.matches($0, suggestion)
+            }
+        }
+    }
+
+    func dismissDictionarySuggestion(_ suggestion: DictionarySuggestion) {
+        savePersonalization { snapshot in
+            snapshot.correctionObservations.removeAll {
+                DictionarySuggestionEngine.matches($0, suggestion)
             }
         }
     }
@@ -476,6 +553,12 @@ final class AppModel: ObservableObject {
         isTransforming = true
         transformMessage = "Transforming selected text"
         Task {
+            let focus = await contextReader.snapshot()
+            guard preset.allows(bundleID: focus.bundleID) else {
+                transformMessage = "This transform is not allowed in the focused application."
+                isTransforming = false
+                return
+            }
             do {
                 transformProposal = try await commandMode.prepare(preset: preset, language: selectedLanguage)
                 transformMessage = "Review the change before accepting."

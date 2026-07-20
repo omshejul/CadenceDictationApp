@@ -19,8 +19,15 @@ struct InsightsView: View {
                 metric("Average insert", averageInsertionLatency, "ms")
             }
             Divider()
+            Text("Cleanup actions").font(.headline)
+            HStack(spacing: 30) {
+                ForEach(CleanupActionCategory.allCases, id: \.self) { category in
+                    metric(category.title, cleanupActions[category, default: 0], "actions")
+                }
+            }
+            Divider()
             Text(
-                "Time saved assumes speech at 130 words per minute and typing at 40 words per minute. Only confirmed local history contributes."
+                "Time saved assumes speech at 130 words per minute and typing at 40 words per minute. Cleanup actions compare raw and final text locally. Only confirmed local history contributes."
             )
             .foregroundStyle(.secondary)
             if model.history.isEmpty {
@@ -84,6 +91,10 @@ struct InsightsView: View {
     private var averageInsertionLatency: Int {
         let values = confirmedHistory.compactMap(\.endToInsertMilliseconds)
         return values.isEmpty ? 0 : values.reduce(0, +) / values.count
+    }
+    private var cleanupActions: [CleanupActionCategory: Int] {
+        CleanupActionAttribution.counts(
+            sessions: confirmedHistory, personalization: model.personalization)
     }
     private func metric(_ title: String, _ value: Int, _ unit: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {

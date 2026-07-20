@@ -28,6 +28,30 @@ final class PersonalizationEngineTests: XCTestCase {
         )
     }
 
+    func testFR012SecretLikeSnippetRequiresPerCategoryApproval() {
+        let snippet = Snippet(
+            id: UUID(), trigger: "deploy token", expansion: "api_key=sk-abcdefghijklmnop",
+            isEnabled: true, approvedSecretCategories: [.codeTerminal])
+        let snapshot = PersonalizationSnapshot(snippets: [snippet])
+
+        XCTAssertEqual(
+            PersonalizationEngine.apply(
+                "deploy token", snapshot: snapshot, appCategory: .workMessaging),
+            "deploy token")
+        XCTAssertEqual(
+            PersonalizationEngine.apply(
+                "deploy token", snapshot: snapshot, appCategory: .codeTerminal),
+            "api_key=sk-abcdefghijklmnop")
+    }
+
+    func testFR012SecretDetectorCoversCredentialsAndAvoidsOrdinaryText() {
+        let syntheticKey = "-----BEGIN " + "PRIVATE KEY-----\nabc\n-----END " + "PRIVATE KEY-----"
+        XCTAssertTrue(SecretLikeDetector.containsSecretLikeValue("password=hunter-two"))
+        XCTAssertTrue(SecretLikeDetector.containsSecretLikeValue(syntheticKey))
+        XCTAssertTrue(SecretLikeDetector.containsSecretLikeValue("4111 1111 1111 1111"))
+        XCTAssertFalse(SecretLikeDetector.containsSecretLikeValue("Please reset my password tomorrow."))
+    }
+
     func testFR017AppOverrideWinsOverCategoryDefault() async throws {
         let store = PersonalizationStore(
             url: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))

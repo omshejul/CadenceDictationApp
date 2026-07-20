@@ -7,7 +7,8 @@ enum PersonalizationEngine {
         snapshot: PersonalizationSnapshot,
         now: Date = Date(),
         clipboard: String = "",
-        cursor: String = ""
+        cursor: String = "",
+        appCategory: AppCategory? = nil
     ) -> String {
         var output = text
         let snippets = snapshot.snippets.filter(\.isEnabled).sorted {
@@ -16,6 +17,11 @@ enum PersonalizationEngine {
                 : $0.trigger.count > $1.trigger.count
         }
         for snippet in snippets {
+            if SecretLikeDetector.containsSecretLikeValue(snippet.expansion) {
+                guard let appCategory, snippet.approvedSecretCategories.contains(appCategory) else {
+                    continue
+                }
+            }
             var expansion = snippet.expansion
             let formatter = DateFormatter()
             formatter.locale = Locale.current
@@ -38,6 +44,7 @@ enum PersonalizationEngine {
     private static func replaceWholePhrase(_ phrase: String, with replacement: String, in input: String)
         -> String
     {
+        guard input.range(of: phrase, options: .caseInsensitive) != nil else { return input }
         let pattern =
             #"(?i)(?<![\p{L}\p{N}_])"# + NSRegularExpression.escapedPattern(for: phrase)
             + #"(?![\p{L}\p{N}_])"#
@@ -84,7 +91,12 @@ actor PersonalizedCleanup: CleaningUp {
         let result = try await base.clean(styledRequest)
         let clipboard = await MainActor.run { NSPasteboard.general.string(forType: .string) ?? "" }
         return CleanupResult(
-            text: PersonalizationEngine.apply(result.text, snapshot: snapshot, clipboard: clipboard),
+            text: PersonalizationEngine.apply(
+                result.text,
+                snapshot: snapshot,
+                clipboard: clipboard,
+                appCategory: request.appCategory
+            ),
             usedFallback: result.usedFallback,
             promptVersion: result.promptVersion
         )

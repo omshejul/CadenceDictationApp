@@ -83,27 +83,7 @@ final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
 
     private func convert(_ input: AVAudioPCMBuffer, sessionID: SessionID) {
         guard lock.withLock({ activeSessionID == sessionID }) else { return }
-        guard
-            let target = AVAudioFormat(
-                commonFormat: .pcmFormatInt16,
-                sampleRate: 24_000,
-                channels: 1,
-                interleaved: true
-            ), let converter = AVAudioConverter(from: input.format, to: target)
-        else { return }
-        let ratio = 24_000 / input.format.sampleRate
-        let capacity = AVAudioFrameCount(ceil(Double(input.frameLength) * ratio))
-        guard let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: max(capacity, 1)) else {
-            return
-        }
-        do {
-            try converter.convert(to: output, from: input)
-        } catch { return }
-        guard output.frameLength > 0,
-            let audioBuffer = output.audioBufferList.pointee.mBuffers.mData
-        else { return }
-        let byteCount = Int(output.frameLength) * MemoryLayout<Int16>.size
-        let data = Data(bytes: audioBuffer, count: byteCount)
+        guard let data = PCM24kConverter.convert(input) else { return }
         let currentSequence = lock.withLock {
             sequence += 1
             return sequence
@@ -128,6 +108,59 @@ final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
             peak = max(peak, value)
         }
         levelContinuation.yield(AudioLevel(rms: sqrt(sum / Float(count)), peak: peak))
+    }
+}
+
+enum PCM24kConverter {
+    static func convert(_ input: AVAudioPCMBuffer) -> Data? {
+        guard
+            let target = AVAudioFormat(
+                commonFormat: .pcmFormatInt16,
+                sampleRate: 24_000,
+                channels: 1,
+                interleaved: true
+            ), let converter = AVAudioConverter(from: input.format, to: target)
+        else { return nil }
+        let ratio = 24_000 / input.format.sampleRate
+        let convertedFrames = AVAudioFrameCount(ceil(Double(input.frameLength) * ratio))
+        guard let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: max(convertedFrames, 1))
+        else {
+            return nil
+        }
+        converter.primeMethod = .none
+        let inputBox = AudioConverterInputBox(input)
+        var conversionError: NSError?
+        let status = converter.convert(to: output, error: &conversionError) { _, inputStatus in
+            inputBox.next(status: inputStatus)
+        }
+        guard conversionError == nil, status != .error else { return nil }
+        guard output.frameLength > 0,
+            let audioBuffer = output.audioBufferList.pointee.mBuffers.mData
+        else { return nil }
+        let byteCount = Int(output.frameLength) * MemoryLayout<Int16>.size
+        return Data(bytes: audioBuffer, count: byteCount)
+    }
+}
+
+private final class AudioConverterInputBox: @unchecked Sendable {
+    private let buffer: AVAudioPCMBuffer
+    private let lock = NSLock()
+    private var wasSupplied = false
+
+    init(_ buffer: AVAudioPCMBuffer) {
+        self.buffer = buffer
+    }
+
+    func next(status: UnsafeMutablePointer<AVAudioConverterInputStatus>) -> AVAudioBuffer? {
+        lock.withLock {
+            guard !wasSupplied else {
+                status.pointee = .endOfStream
+                return nil
+            }
+            wasSupplied = true
+            status.pointee = .haveData
+            return buffer
+        }
     }
 }
 

@@ -38,6 +38,7 @@ private struct HistoryRow: View {
     @State private var spokenForm = ""
     @State private var desiredOutput = ""
     @State private var snippetTrigger = ""
+    @State private var recordsCorrection = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
@@ -69,8 +70,15 @@ private struct HistoryRow: View {
                         .disabled(session.rawText == nil || session.finalText == nil)
                     Divider()
                     Button("Add Dictionary Entry…") {
+                        recordsCorrection = false
                         spokenForm = ""
                         desiredOutput = session.finalText ?? session.rawText ?? ""
+                        showDictionary = true
+                    }
+                    Button("Report Correction…") {
+                        recordsCorrection = true
+                        spokenForm = session.rawText ?? ""
+                        desiredOutput = session.finalText ?? ""
                         showDictionary = true
                     }
                     Button("Make Snippet…") {
@@ -101,18 +109,30 @@ private struct HistoryRow: View {
 
     private var dictionarySheet: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Add Dictionary Entry").font(.title2.weight(.semibold))
+            Text(recordsCorrection ? "Report Correction" : "Add Dictionary Entry")
+                .font(.title2.weight(.semibold))
+            if recordsCorrection {
+                Text(
+                    "After three matching corrections, Cadence will suggest a dictionary entry for explicit approval."
+                )
+                .font(.caption).foregroundStyle(.secondary)
+            }
             TextField("Spoken form", text: $spokenForm)
             TextField("Desired output", text: $desiredOutput)
             HStack {
                 Spacer()
                 Button("Cancel") { showDictionary = false }
-                Button("Add") {
-                    model.savePersonalization {
-                        $0.dictionary.append(
-                            DictionaryEntry(
-                                id: UUID(), spokenForm: spokenForm.trimmed,
-                                output: desiredOutput.trimmed, isEnabled: true))
+                Button(recordsCorrection ? "Record" : "Add") {
+                    if recordsCorrection {
+                        model.recordCorrection(
+                            spokenForm: spokenForm, desiredOutput: desiredOutput)
+                    } else {
+                        model.savePersonalization {
+                            $0.dictionary.append(
+                                DictionaryEntry(
+                                    id: UUID(), spokenForm: spokenForm.trimmed,
+                                    output: desiredOutput.trimmed, isEnabled: true))
+                        }
                     }
                     showDictionary = false
                 }

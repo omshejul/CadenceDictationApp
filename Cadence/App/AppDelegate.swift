@@ -2,8 +2,10 @@ import AppKit
 import SwiftUI
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var capsule: NSPanel?
+    private var placementWorkItem: DispatchWorkItem?
+    private var isAdjustingCapsule = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         _ = notification
@@ -16,6 +18,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 NSApplication.shared.windows.first(where: { $0.canBecomeMain && !($0 is NSPanel) })?
                     .makeKeyAndOrderFront(nil)
             }
+        }
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.restoreCapsulePosition() }
         }
     }
 
@@ -34,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.hasShadow = true
         panel.hidesOnDeactivate = false
         panel.isMovableByWindowBackground = true
+        panel.delegate = self
         let hostingView = NSHostingView(rootView: CapsuleView().environmentObject(model))
         hostingView.sizingOptions = []
         hostingView.frame = NSRect(x: 0, y: 0, width: 220, height: 54)
@@ -46,9 +54,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func position(_ panel: NSPanel) {
         guard let screen = NSScreen.main else { return }
-        let frame = screen.visibleFrame
-        panel.setFrameOrigin(
-            NSPoint(x: frame.midX - panel.frame.width / 2, y: frame.minY + 24)
-        )
+        let placement =
+            CapsulePlacementStore.load(arrangementKey: arrangementKey)
+            ?? CapsulePlacement(edge: .bottom, fraction: 0.5)
+        setOrigin(placement.origin(panelSize: panel.frame.size, screenFrame: screen.visibleFrame), for: panel)
+    }
+
+    func windowDidMove(_ notification: Notification) {
+        guard !isAdjustingCapsule, notification.object as? NSPanel === capsule else { return }
+        placementWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.snapAndSaveCapsulePosition() }
+        }
+        placementWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: item)
+    }
+
+    private func snapAndSaveCapsulePosition() {
+        guard let panel = capsule, let screen = screen(containing: panel.frame) else { return }
+        let placement = CapsulePlacement.capture(panelFrame: panel.frame, screenFrame: screen.visibleFrame)
+        CapsulePlacementStore.save(placement, arrangementKey: arrangementKey)
+        setOrigin(placement.origin(panelSize: panel.frame.size, screenFrame: screen.visibleFrame), for: panel)
+    }
+
+    private func restoreCapsulePosition() {
+        guard let panel = capsule else { return }
+        position(panel)
+    }
+
+    private func setOrigin(_ origin: CGPoint, for panel: NSPanel) {
+        isAdjustingCapsule = true
+        panel.setFrameOrigin(origin)
+        isAdjustingCapsule = false
+    }
+
+    private func screen(containing frame: CGRect) -> NSScreen? {
+        let center = CGPoint(x: frame.midX, y: frame.midY)
+        return NSScreen.screens.first { $0.frame.contains(center) } ?? NSScreen.main
+    }
+
+    private var arrangementKey: String {
+        NSScreen.screens.map { screen in
+            let frame = screen.frame
+            let id =
+                (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?
+                .stringValue ?? "unknown"
+            return "\(id):\(Int(frame.minX)),\(Int(frame.minY)),\(Int(frame.width)),\(Int(frame.height))"
+        }
+        .sorted().joined(separator: "|")
     }
 }

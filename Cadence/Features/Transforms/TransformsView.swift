@@ -5,6 +5,8 @@ struct TransformsView: View {
     @EnvironmentObject private var model: AppModel
     @State private var name = ""
     @State private var instruction = ""
+    @State private var shortcut: TransformShortcut?
+    @State private var allowedApps = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -40,15 +42,30 @@ struct TransformsView: View {
                     .padding(.top, 8)
                 }
             }
-            HStack {
-                TextField("Name", text: $name)
-                TextField("Instruction", text: $instruction)
-                Button("Add") { add() }
-                    .disabled(
-                        name.trimmed.isEmpty || instruction.trimmed.isEmpty
-                            || model.personalization.transforms.count >= 8)
+            GroupBox("New custom transform") {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        TextField("Name", text: $name)
+                        TextField("Instruction", text: $instruction)
+                    }
+                    HStack {
+                        Picker("Shortcut", selection: $shortcut) {
+                            Text("None").tag(TransformShortcut?.none)
+                            ForEach(TransformShortcut.allCases, id: \.self) { value in
+                                Text(value.title).tag(TransformShortcut?.some(value))
+                            }
+                        }
+                        TextField(
+                            "Allowed bundle IDs, comma-separated; empty allows every app", text: $allowedApps)
+                        Button("Add") { add() }
+                            .disabled(
+                                name.trimmed.isEmpty || instruction.trimmed.isEmpty
+                                    || customTransformCount >= 8)
+                    }
+                }
             }
-            Text("Up to eight custom transforms are supported.").font(.caption).foregroundStyle(.secondary)
+            Text("\(customTransformCount) of 8 custom transforms used.")
+                .font(.caption).foregroundStyle(.secondary)
             List(model.personalization.transforms) { transform in
                 HStack {
                     Toggle(
@@ -68,12 +85,24 @@ struct TransformsView: View {
                     VStack(alignment: .leading) {
                         Text(transform.name).fontWeight(.medium)
                         Text(transform.instruction).foregroundStyle(.secondary)
+                        TextField("Allowed apps; empty means all", text: allowedAppsBinding(transform))
+                            .textFieldStyle(.plain).font(.caption).foregroundStyle(.tertiary)
                     }
                     Spacer()
+                    Picker("Shortcut", selection: shortcutBinding(transform)) {
+                        Text("No shortcut").tag(TransformShortcut?.none)
+                        ForEach(TransformShortcut.allCases, id: \.self) { value in
+                            Text(value.compactTitle)
+                                .tag(TransformShortcut?.some(value))
+                        }
+                    }
+                    .labelsHidden().frame(width: 100)
                     Button("Use on Selection") { model.prepareTransform(transform) }
                         .disabled(!transform.isEnabled || model.isTransforming)
-                    Button("Delete", role: .destructive) {
-                        model.savePersonalization { $0.transforms.removeAll { $0.id == transform.id } }
+                    if !transform.isBuiltIn {
+                        Button("Delete", role: .destructive) {
+                            model.savePersonalization { $0.transforms.removeAll { $0.id == transform.id } }
+                        }
                     }
                 }
             }
@@ -85,10 +114,54 @@ struct TransformsView: View {
         model.savePersonalization {
             $0.transforms.append(
                 TransformPreset(
-                    id: UUID(), name: name.trimmed, instruction: instruction.trimmed, isEnabled: true))
+                    id: UUID(), name: name.trimmed, instruction: instruction.trimmed, isEnabled: true,
+                    shortcut: shortcut, allowedBundleIDs: parsedAllowedApps))
         }
         name = ""
         instruction = ""
+        shortcut = nil
+        allowedApps = ""
+    }
+
+    private var parsedAllowedApps: [String] {
+        parseAllowedApps(allowedApps)
+    }
+
+    private var customTransformCount: Int {
+        model.personalization.transforms.filter { !$0.isBuiltIn }.count
+    }
+
+    private func parseAllowedApps(_ input: String) -> [String] {
+        var seen = Set<String>()
+        return input.split(separator: ",").compactMap { value in
+            let trimmed = String(value).trimmed
+            guard !trimmed.isEmpty, seen.insert(trimmed.lowercased()).inserted else { return nil }
+            return trimmed
+        }
+    }
+
+    private func allowedAppsBinding(_ transform: TransformPreset) -> Binding<String> {
+        Binding(
+            get: { transform.allowedBundleIDs.joined(separator: ", ") },
+            set: { value in
+                model.savePersonalization { snapshot in
+                    if let index = snapshot.transforms.firstIndex(where: { $0.id == transform.id }) {
+                        snapshot.transforms[index].allowedBundleIDs = parseAllowedApps(value)
+                    }
+                }
+            })
+    }
+
+    private func shortcutBinding(_ transform: TransformPreset) -> Binding<TransformShortcut?> {
+        Binding(
+            get: { transform.shortcut },
+            set: { value in
+                model.savePersonalization { snapshot in
+                    if let index = snapshot.transforms.firstIndex(where: { $0.id == transform.id }) {
+                        snapshot.transforms[index].shortcut = value
+                    }
+                }
+            })
     }
 
     private func proposalText(_ title: String, _ text: String) -> some View {

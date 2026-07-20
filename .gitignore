@@ -6,7 +6,7 @@ build/
 xcuserdata/
 .DS_Store
 *.dSYM
+*.profraw
 *.app
 *.zip
 .env
-

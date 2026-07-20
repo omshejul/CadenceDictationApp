@@ -59,4 +59,24 @@ final class PersonalizationArchiveTests: XCTestCase {
         )
         XCTAssertThrowsError(try PersonalizationArchiveService.decode(JSONEncoder().encode(oversized)))
     }
+
+    func testFR012LegacySnippetDecodesWithNoSecretCategoryApprovals() throws {
+        let id = UUID()
+        let data = Data(
+            #"{"id":"\#(id.uuidString)","trigger":"token","expansion":"secret=value123","isEnabled":true}"#
+                .utf8)
+        let snippet = try JSONDecoder().decode(Snippet.self, from: data)
+
+        XCTAssertEqual(snippet.id, id)
+        XCTAssertTrue(snippet.approvedSecretCategories.isEmpty)
+    }
+
+    func testPersonalizationSnapshotDecodesLegacyFileWithoutCorrectionObservations() throws {
+        let snapshot = try JSONDecoder().decode(
+            PersonalizationSnapshot.self,
+            from: Data(#"{"dictionary":[],"snippets":[],"styles":[],"transforms":[],"scratchpads":[]}"#.utf8)
+        )
+
+        XCTAssertTrue(snapshot.correctionObservations.isEmpty)
+    }
 }
