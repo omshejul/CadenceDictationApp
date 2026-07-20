@@ -34,6 +34,24 @@ final class AccessibilityInsertionVerificationTests: XCTestCase {
                 insertedText: "!"))
     }
 
+    func testPasteConfirmationRequiresAnObservedValueChangeContainingTheText() {
+        XCTAssertTrue(
+            AccessibilityInsertionVerification.pasteWasObserved(
+                beforeValue: "Do anything", afterValue: "hello cadence",
+                pastedText: "hello cadence"))
+        XCTAssertFalse(
+            AccessibilityInsertionVerification.pasteWasObserved(
+                beforeValue: nil, afterValue: nil, pastedText: "hello cadence"))
+        XCTAssertFalse(
+            AccessibilityInsertionVerification.pasteWasObserved(
+                beforeValue: "Do anything", afterValue: "Do anything",
+                pastedText: "hello cadence"))
+        XCTAssertFalse(
+            AccessibilityInsertionVerification.pasteWasObserved(
+                beforeValue: "Do anything", afterValue: "different text",
+                pastedText: "hello cadence"))
+    }
+
     func testRestoresOriginalFocusWhenCadenceTemporarilyOwnsFocus() async {
         let target = focus(processID: 42, bundleID: "com.openai.codex", element: "editor")
         let cadence = focus(processID: 7, bundleID: "com.omshejul.cadence", element: "capsule")

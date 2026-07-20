@@ -152,7 +152,7 @@ actor AccessibilityTextInserter: TextInserting {
             let current = await contextReader.snapshot()
             guard current.processID == targetProcessID else { return false }
         }
-        let beforeValue = focusedValue()
+        let beforeValue = focusedValue(processID: targetProcessID)
         let snapshot = await MainActor.run {
             () -> (items: [[NSPasteboard.PasteboardType: Data]], count: Int) in
             let pasteboard = NSPasteboard.general
@@ -170,24 +170,32 @@ actor AccessibilityTextInserter: TextInserting {
             pasteboard.setString(text, forType: .string)
             return pasteboard.changeCount
         }
-        guard let source = CGEventSource(stateID: .combinedSessionState),
+        guard let source = CGEventSource(stateID: .hidSystemState),
             let down = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: true),
             let up = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: false)
         else { return false }
         down.flags = .maskCommand
         up.flags = .maskCommand
-        down.post(tap: .cghidEventTap)
-        up.post(tap: .cghidEventTap)
-        try? await Task.sleep(for: .milliseconds(160))
-        let afterValue = focusedValue()
-        let confirmed: Bool
-        if let beforeValue, let afterValue {
-            confirmed = beforeValue != afterValue
-        } else if let targetProcessID {
-            let current = await contextReader.snapshot()
-            confirmed = current.processID == targetProcessID
+        if let targetProcessID {
+            down.postToPid(pid_t(targetProcessID))
+            try? await Task.sleep(for: .milliseconds(12))
+            up.postToPid(pid_t(targetProcessID))
         } else {
-            confirmed = false
+            down.post(tap: .cghidEventTap)
+            try? await Task.sleep(for: .milliseconds(12))
+            up.post(tap: .cghidEventTap)
+        }
+
+        var confirmed = false
+        for _ in 0..<10 {
+            try? await Task.sleep(for: .milliseconds(50))
+            let afterValue = focusedValue(processID: targetProcessID)
+            if AccessibilityInsertionVerification.pasteWasObserved(
+                beforeValue: beforeValue, afterValue: afterValue, pastedText: text)
+            {
+                confirmed = true
+                break
+            }
         }
         await MainActor.run {
             let pasteboard = NSPasteboard.general
@@ -212,10 +220,21 @@ actor AccessibilityTextInserter: TextInserting {
         }
     }
 
-    private func focusedValue() -> String? {
-        let system = AXUIElementCreateSystemWide()
-        guard let app: AXUIElement = copyAttribute(system, kAXFocusedApplicationAttribute),
-            let element: AXUIElement = copyAttribute(app, kAXFocusedUIElementAttribute)
+    private func focusedValue(processID: Int32?) -> String? {
+        let application: AXUIElement
+        if let processID {
+            application = AXUIElementCreateApplication(pid_t(processID))
+        } else {
+            let system = AXUIElementCreateSystemWide()
+            guard
+                let focusedApplication: AXUIElement = copyAttribute(
+                    system, kAXFocusedApplicationAttribute)
+            else { return nil }
+            application = focusedApplication
+        }
+        guard
+            let element: AXUIElement = copyAttribute(
+                application, kAXFocusedUIElementAttribute)
         else { return nil }
         return copyAttribute(element, kAXValueAttribute)
     }
@@ -245,5 +264,14 @@ enum AccessibilityInsertionVerification {
             return nil
         }
         return value.replacingCharacters(in: range, with: insertedText)
+    }
+
+    static func pasteWasObserved(
+        beforeValue: String?, afterValue: String?, pastedText: String
+    ) -> Bool {
+        guard let afterValue, afterValue != beforeValue else { return false }
+        let expectedText = pastedText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !expectedText.isEmpty else { return false }
+        return afterValue.contains(expectedText)
     }
 }
