@@ -47,6 +47,7 @@ struct TranscriptionConfiguration: Equatable, Sendable {
 
 enum TranscriptionEvent: Equatable, Sendable {
     case connected(SessionID)
+    case itemCreated(SessionID, itemID: String, previousItemID: String?)
     case partial(SessionID, itemID: String, text: String)
     case final(SessionID, itemID: String, text: String)
     case failed(SessionID, CadenceError)
@@ -124,6 +125,7 @@ struct CleanupRequest: Equatable, Sendable {
     let transcript: String
     let language: String
     let appCategory: AppCategory
+    var bundleID: String? = nil
     let beforeCursor: String
     let afterCursor: String
     let style: CleanupStyle
@@ -225,6 +227,7 @@ struct Snippet: Identifiable, Equatable, Codable, Sendable {
 struct StyleProfile: Identifiable, Equatable, Codable, Sendable {
     let id: UUID
     var category: AppCategory
+    var bundleID: String? = nil
     var tone: String
     var punctuation: String
     var customInstructions: String
@@ -235,6 +238,34 @@ struct TransformPreset: Identifiable, Equatable, Codable, Sendable {
     var name: String
     var instruction: String
     var isEnabled: Bool
+}
+
+struct SelectionSnapshot: Equatable, Sendable {
+    let focus: FocusSnapshot
+    let text: String
+}
+
+struct TransformRequest: Equatable, Sendable {
+    let id: UUID
+    let name: String
+    let instruction: String
+    let input: String
+    let language: String
+}
+
+struct TransformResult: Equatable, Sendable {
+    let text: String
+    let model: String
+}
+
+struct TransformProposal: Identifiable, Equatable, Sendable {
+    let id: UUID
+    let sessionID: SessionID
+    let name: String
+    let instruction: String
+    let original: String
+    let transformed: String
+    let focus: FocusSnapshot
 }
 
 struct ScratchpadDocument: Identifiable, Equatable, Codable, Sendable {

@@ -42,6 +42,9 @@ struct HubView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .padding(28)
         }
+        .onReceive(NotificationCenter.default.publisher(for: .cadenceOpenScratchpad)) { _ in
+            selection = .scratchpad
+        }
     }
 
     @ViewBuilder private var detail: some View {

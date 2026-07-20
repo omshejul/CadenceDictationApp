@@ -2,8 +2,17 @@ import Foundation
 
 actor MemoryHistoryStore: HistoryPersisting {
     private var sessions: [DictationSession] = []
+    private var retentionPolicy: RetentionPolicy
+
+    init(retentionPolicy: RetentionPolicy = .keep) { self.retentionPolicy = retentionPolicy }
+
+    func setRetentionPolicy(_ policy: RetentionPolicy) async throws {
+        retentionPolicy = policy
+        try await enforceRetention(now: Date())
+    }
 
     func save(_ session: DictationSession) async throws {
+        guard retentionPolicy != .never else { return }
         sessions.removeAll { $0.id == session.id }
         sessions.append(session)
     }
@@ -21,5 +30,13 @@ actor MemoryHistoryStore: HistoryPersisting {
     }
 
     func delete(id: UUID) async throws { sessions.removeAll { $0.id == id } }
-    func enforceRetention(now: Date) async throws { _ = now }
+    func enforceRetention(now: Date) async throws {
+        switch retentionPolicy {
+        case .keep: break
+        case .twentyFourHours:
+            sessions.removeAll { $0.createdAt < now.addingTimeInterval(-86_400) }
+        case .never:
+            sessions.removeAll()
+        }
+    }
 }

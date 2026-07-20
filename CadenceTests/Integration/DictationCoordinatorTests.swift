@@ -58,6 +58,26 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(insertCount, 1)
     }
 
+    func testFR003PartialDeltasAccumulateButFinalDoesNotDuplicateThem() async throws {
+        let history = MemoryHistoryStore()
+        let coordinator = DictationCoordinator(
+            audio: FakeAudio(), transcriber: DeltaTranscriber(), cleaner: FakeCleaner(),
+            context: FakeContext(), inserter: FakeInserter(confirmed: true),
+            history: history, recovery: MemoryRecoveryStore())
+        await coordinator.start()
+        await coordinator.stop()
+        try? await Task.sleep(for: .milliseconds(20))
+        let preview = await coordinator.partialTranscript
+        XCTAssertEqual(preview, "Hello")
+        guard case .succeeded = await waitForTerminal(coordinator) else { return XCTFail("Expected success") }
+        let saved = try await history.search(.recent)
+        XCTAssertEqual(saved.first?.finalText, "Hello.")
+    }
+
+    func testFR003CommitHasBoundedFinalTimeout() {
+        XCTAssertEqual(DictationCoordinator.commitFinalTimeout, .seconds(10))
+    }
+
     private func waitForTerminal(_ coordinator: DictationCoordinator) async -> DictationState {
         for _ in 0..<100 {
             let state = await coordinator.state
@@ -107,7 +127,40 @@ private actor FakeTranscriber: Transcribing {
     func append(_ chunk: AudioChunk) async throws { _ = chunk }
     func commit() async throws {
         if let sessionID {
+            let logicalOrder = finalItems.sorted { $0.0 < $1.0 }
+            for (index, item) in logicalOrder.enumerated() {
+                continuation.yield(
+                    .itemCreated(
+                        sessionID,
+                        itemID: item.0,
+                        previousItemID: index == 0 ? nil : logicalOrder[index - 1].0))
+            }
             for item in finalItems { continuation.yield(.final(sessionID, itemID: item.0, text: item.1)) }
+        }
+    }
+    func cancel() async {}
+}
+
+private actor DeltaTranscriber: Transcribing {
+    nonisolated let events: AsyncThrowingStream<TranscriptionEvent, Error>
+    private let continuation: AsyncThrowingStream<TranscriptionEvent, Error>.Continuation
+    private var sessionID: SessionID?
+    init() {
+        let stream = AsyncThrowingStream<TranscriptionEvent, Error>.makeStream()
+        events = stream.stream
+        continuation = stream.continuation
+    }
+    func startSession(configuration: TranscriptionConfiguration) async throws {
+        sessionID = configuration.sessionID
+    }
+    func append(_ chunk: AudioChunk) async throws { _ = chunk }
+    func commit() async throws {
+        guard let sessionID else { return }
+        continuation.yield(.partial(sessionID, itemID: "a", text: "Hel"))
+        continuation.yield(.partial(sessionID, itemID: "a", text: "lo"))
+        Task {
+            try? await Task.sleep(for: .milliseconds(30))
+            continuation.yield(.final(sessionID, itemID: "a", text: "Hello"))
         }
     }
     func cancel() async {}

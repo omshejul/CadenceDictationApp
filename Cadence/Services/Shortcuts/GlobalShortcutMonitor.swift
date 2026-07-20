@@ -7,17 +7,28 @@ final class GlobalShortcutMonitor {
     private var localFlagsMonitor: Any?
     private var globalKeyMonitor: Any?
     private var localKeyMonitor: Any?
-    private var functionDown = false
+    private var gestureState = PushToTalkGestureState()
     private let onPushStart: () -> Void
     private let onPushStop: () -> Void
     private let onHandsFree: () -> Void
+    private let onCommandMode: () -> Void
+    private let onScratchpad: () -> Void
+    private let pushBinding: PushToTalkBinding
 
     init(
-        onPushStart: @escaping () -> Void, onPushStop: @escaping () -> Void, onHandsFree: @escaping () -> Void
+        onPushStart: @escaping () -> Void,
+        onPushStop: @escaping () -> Void,
+        onHandsFree: @escaping () -> Void,
+        onCommandMode: @escaping () -> Void,
+        onScratchpad: @escaping () -> Void,
+        pushBinding: PushToTalkBinding = .function
     ) {
         self.onPushStart = onPushStart
         self.onPushStop = onPushStop
         self.onHandsFree = onHandsFree
+        self.onCommandMode = onCommandMode
+        self.onScratchpad = onScratchpad
+        self.pushBinding = pushBinding
     }
 
     func start() {
@@ -51,14 +62,47 @@ final class GlobalShortcutMonitor {
     }
 
     private func flags(_ event: NSEvent) {
-        let down = event.modifierFlags.contains(.function)
-        guard down != functionDown else { return }
-        functionDown = down
-        down ? onPushStart() : onPushStop()
+        let down: Bool
+        switch pushBinding {
+        case .function:
+            down = event.modifierFlags.contains(.function)
+        case .controlOption:
+            let required: NSEvent.ModifierFlags = [.control, .option]
+            down =
+                event.modifierFlags.intersection(required) == required
+                && !event.modifierFlags.contains(.command)
+        }
+        switch gestureState.flagsChanged(isDown: down) {
+        case .start: onPushStart()
+        case .stop: onPushStop()
+        case .none: break
+        }
     }
 
     private func key(_ event: NSEvent) {
-        if event.keyCode == 49, event.modifierFlags.contains(.function), !event.isARepeat { onHandsFree() }
+        let handsFreeModifiersMatch: Bool
+        switch pushBinding {
+        case .function:
+            handsFreeModifiersMatch = event.modifierFlags.contains(.function)
+        case .controlOption:
+            let required: NSEvent.ModifierFlags = [.control, .option]
+            handsFreeModifiersMatch = event.modifierFlags.intersection(required) == required
+        }
+        if event.keyCode == 49, handsFreeModifiersMatch, !event.isARepeat {
+            gestureState.handsFreeTriggered()
+            onHandsFree()
+        }
+        let commandModifiers: NSEvent.ModifierFlags = [.command, .option, .control]
+        if event.keyCode == 17, event.modifierFlags.intersection(commandModifiers) == commandModifiers,
+            !event.isARepeat
+        {
+            onCommandMode()
+        }
+        if event.keyCode == 1, event.modifierFlags.intersection(commandModifiers) == commandModifiers,
+            !event.isARepeat
+        {
+            onScratchpad()
+        }
         if event.keyCode == 53 { onPushStop() }
     }
 }

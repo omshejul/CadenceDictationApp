@@ -1,4 +1,5 @@
 @preconcurrency import AVFoundation
+import AudioToolbox
 import Foundation
 
 final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
@@ -24,7 +25,6 @@ final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
     }
 
     func start(sessionID: SessionID, deviceID: String?) async throws {
-        _ = deviceID
         let granted = await requestMicrophoneAccess()
         guard granted else { throw CadenceError.microphoneDenied }
         await stop()
@@ -33,6 +33,17 @@ final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
             sequence = 0
         }
         let input = engine.inputNode
+        if let deviceID {
+            guard var numericID = AudioDeviceID(deviceID), let audioUnit = input.audioUnit,
+                AudioUnitSetProperty(
+                    audioUnit,
+                    kAudioOutputUnitProperty_CurrentDevice,
+                    kAudioUnitScope_Global,
+                    0,
+                    &numericID,
+                    UInt32(MemoryLayout<AudioDeviceID>.size)) == noErr
+            else { throw CadenceError.microphoneUnavailable }
+        }
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { throw CadenceError.microphoneUnavailable }
         input.installTap(onBus: 0, bufferSize: 1_200, format: format) { [weak self] buffer, _ in

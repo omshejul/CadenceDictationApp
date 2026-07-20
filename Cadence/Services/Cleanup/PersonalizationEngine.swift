@@ -61,13 +61,17 @@ actor PersonalizedCleanup: CleaningUp {
 
     func clean(_ request: CleanupRequest) async throws -> CleanupResult {
         let snapshot = await store.load()
-        let profile = snapshot.styles.first { $0.category == request.appCategory }
+        let profile =
+            snapshot.styles.first {
+                $0.bundleID != nil && $0.bundleID == request.bundleID
+            } ?? snapshot.styles.first { $0.bundleID == nil && $0.category == request.appCategory }
         let styledRequest = CleanupRequest(
             sessionID: request.sessionID,
             mode: request.appCategory == .codeTerminal ? .literal : request.mode,
             transcript: request.transcript,
             language: request.language,
             appCategory: request.appCategory,
+            bundleID: request.bundleID,
             beforeCursor: request.beforeCursor,
             afterCursor: request.afterCursor,
             style: profile.map {

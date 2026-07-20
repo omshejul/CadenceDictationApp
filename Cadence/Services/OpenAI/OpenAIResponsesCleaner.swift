@@ -52,16 +52,7 @@ actor OpenAIResponsesCleaner: CleaningUp {
             )
         )
         do {
-            let (data, response) = try await session.data(for: urlRequest)
-            guard let http = response as? HTTPURLResponse else { return fallback(request.transcript) }
-            switch http.statusCode {
-            case 200..<300: break
-            case 401: throw CadenceError.invalidCredential
-            case 403: throw CadenceError.insufficientProviderAccess
-            case 429: throw CadenceError.rateLimited
-            case 500...599: throw CadenceError.providerUnavailable
-            default: return fallback(request.transcript)
-            }
+            let data = try await responseData(for: urlRequest)
             let decoded = try JSONDecoder().decode(ResponsesResponse.self, from: data)
             let candidate = decoded.output
                 .filter { $0.type == "message" }
@@ -83,6 +74,57 @@ actor OpenAIResponsesCleaner: CleaningUp {
         } catch {
             return fallback(request.transcript)
         }
+    }
+
+    private func responseData(for request: URLRequest) async throws -> Data {
+        for attempt in 0...1 {
+            do {
+                let (data, response) = try await session.data(for: request)
+                guard let http = response as? HTTPURLResponse else { throw CadenceError.offline }
+                switch http.statusCode {
+                case 200..<300:
+                    return data
+                case 401:
+                    throw CadenceError.invalidCredential
+                case 403:
+                    throw CadenceError.insufficientProviderAccess
+                case let status
+                where attempt == 0
+                    && (status == 408 || status == 409 || status == 429 || (500...599).contains(status)):
+                    let delay = Self.retryDelay(headers: http.allHeaderFields)
+                    try await Task.sleep(for: delay)
+                    continue
+                case 429:
+                    throw CadenceError.rateLimited
+                case 500...599:
+                    throw CadenceError.providerUnavailable
+                default:
+                    throw CadenceError.cleanupFailed(code: "HTTP-\(http.statusCode)")
+                }
+            } catch let error as CadenceError {
+                throw error
+            } catch is CancellationError {
+                throw CadenceError.cancelled
+            } catch {
+                if attempt == 0 {
+                    try await Task.sleep(for: .milliseconds(250))
+                    continue
+                }
+                throw CadenceError.offline
+            }
+        }
+        throw CadenceError.providerUnavailable
+    }
+
+    static func retryDelay(headers: [AnyHashable: Any]) -> Duration {
+        let raw = headers.first {
+            String(describing: $0.key).caseInsensitiveCompare("Retry-After") == .orderedSame
+        }
+        .map { String(describing: $0.value) }
+        if let raw, let seconds = Double(raw), seconds >= 0 {
+            return .milliseconds(Int64(min(seconds, 5) * 1_000))
+        }
+        return .milliseconds(250)
     }
 
     private func fallback(_ text: String) -> CleanupResult {

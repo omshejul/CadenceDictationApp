@@ -1,4 +1,4 @@
-.PHONY: bootstrap build test test-fast test-ui lint run package clean
+.PHONY: bootstrap build test test-fast test-live test-ui lint run package clean
 
 bootstrap:
 	@Scripts/bootstrap.sh
@@ -11,6 +11,10 @@ test: bootstrap
 
 test-fast: bootstrap
 	@Scripts/test.sh fast
+
+test-live: bootstrap
+	@Scripts/test.sh audio
+	@Scripts/live-openai-smoke.sh
 
 test-ui: bootstrap
 	@Scripts/test.sh ui

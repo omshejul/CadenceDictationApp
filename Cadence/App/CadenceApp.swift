@@ -41,8 +41,10 @@ private struct CadenceMenuView: View {
             model.dictationState.isListening ? model.stopDictation() : model.startDictation()
         }
         .keyboardShortcut("d", modifiers: [.command, .shift])
-        Button("Paste Last Transcript") { pasteLast() }
-            .disabled(model.history.first?.finalText == nil)
+        Button("Paste Last Transcript") {
+            if let session = model.history.first { model.pasteAgain(session) }
+        }
+        .disabled(model.history.first?.finalText == nil)
         Divider()
         Button("Open Cadence") {
             NSApplication.shared.activate(ignoringOtherApps: true)
@@ -50,11 +52,5 @@ private struct CadenceMenuView: View {
         }
         SettingsLink { Text("Settings") }
         Button("Quit Cadence") { NSApplication.shared.terminate(nil) }
-    }
-
-    private func pasteLast() {
-        guard let text = model.history.first?.finalText else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
     }
 }

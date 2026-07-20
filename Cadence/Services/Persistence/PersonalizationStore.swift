@@ -41,14 +41,17 @@ actor PersonalizationStore {
             throw CadenceError.persistenceFailed(code: "DICTIONARY-DUPLICATE")
         }
         let triggers = value.snippets.map { $0.trigger.trimmingCharacters(in: .whitespaces).lowercased() }
+        let appOverrides = value.styles.compactMap { $0.bundleID?.trimmed.lowercased() }
         guard !triggers.contains(""), Set(triggers).count == triggers.count,
+            value.dictionary.count <= 10_000, value.snippets.count <= 10_000,
             Set(dictionaryForms).isDisjoint(with: Set(triggers)),
+            !appOverrides.contains(""), Set(appOverrides).count == appOverrides.count,
             value.snippets.allSatisfy({ $0.expansion.count <= 4_000 }),
             value.transforms.count <= 8
         else { throw CadenceError.persistenceFailed(code: "PERSONALIZATION-CONFLICT") }
     }
 
-    private static let defaults = PersonalizationSnapshot(
+    static let defaults = PersonalizationSnapshot(
         dictionary: [],
         snippets: [],
         styles: AppCategory.allCases.map {

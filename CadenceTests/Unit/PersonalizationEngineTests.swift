@@ -27,4 +27,39 @@ final class PersonalizationEngineTests: XCTestCase {
             "Regards\nOm"
         )
     }
+
+    func testFR017AppOverrideWinsOverCategoryDefault() async throws {
+        let store = PersonalizationStore(
+            url: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        var snapshot = await store.load()
+        snapshot.styles = [
+            StyleProfile(
+                id: UUID(), category: .email, tone: "Formal", punctuation: "Standard",
+                customInstructions: "category"),
+            StyleProfile(
+                id: UUID(), category: .email, bundleID: "com.apple.mail", tone: "Warm",
+                punctuation: "Light", customInstructions: "app"),
+        ]
+        try await store.update(snapshot)
+        let base = CapturingCleaner()
+        let cleanup = PersonalizedCleanup(base: base, store: store)
+
+        _ = try await cleanup.clean(
+            CleanupRequest(
+                sessionID: SessionID(), mode: .balanced, transcript: "hello", language: "en",
+                appCategory: .email, bundleID: "com.apple.mail", beforeCursor: "", afterCursor: "",
+                style: .neutral))
+
+        let style = await base.lastStyle
+        XCTAssertEqual(style?.tone, "Warm")
+        XCTAssertEqual(style?.customRules, ["Light", "app"])
+    }
+}
+
+private actor CapturingCleaner: CleaningUp {
+    private(set) var lastStyle: CleanupStyle?
+    func clean(_ request: CleanupRequest) async throws -> CleanupResult {
+        lastStyle = request.style
+        return CleanupResult(text: request.transcript, usedFallback: false, promptVersion: "fake")
+    }
 }

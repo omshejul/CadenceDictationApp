@@ -3,6 +3,18 @@ import XCTest
 @testable import Cadence
 
 final class OpenAIContractTests: XCTestCase {
+    func testFR003UsesRealtimeTranscriptionIntentAndModelInTheirRequiredPositions() {
+        XCTAssertEqual(OpenAIRealtimeTranscriber.connectionIntent, "transcription")
+        XCTAssertEqual(OpenAIRealtimeTranscriber.transcriptionModel, "gpt-realtime-whisper")
+    }
+
+    func testFR003ReconnectUsesRequiredExponentialSchedule() {
+        XCTAssertEqual(
+            OpenAIRealtimeTranscriber.reconnectDelays,
+            [.milliseconds(500), .seconds(1), .seconds(2), .seconds(4)]
+        )
+    }
+
     func testFR003ParsesDeltaAndCompletedEventsWithoutDuplication() throws {
         let uuid = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000001"))
         let id = SessionID(uuid)
@@ -19,6 +31,15 @@ final class OpenAIContractTests: XCTestCase {
             .final(id, itemID: "a", text: "Hello"))
     }
 
+    func testFR003ParsesProviderItemOrderingMetadata() {
+        let id = SessionID()
+        let data = Data(
+            #"{"type":"conversation.item.created","previous_item_id":"a","item":{"id":"b"}}"#.utf8)
+        XCTAssertEqual(
+            OpenAIRealtimeTranscriber.parseEvent(data, sessionID: id),
+            .itemCreated(id, itemID: "b", previousItemID: "a"))
+    }
+
     func testFR004ParsesAllResponseOutputTextParts() throws {
         let data = Data(
             #"{"output":[{"type":"reasoning","content":[]},{"type":"message","content":[{"type":"output_text","text":"Hello "},{"type":"output_text","text":"world"}]}]}"#
@@ -27,5 +48,11 @@ final class OpenAIContractTests: XCTestCase {
         let text = response.output.filter { $0.type == "message" }.flatMap(\.content).compactMap(\.text)
             .joined()
         XCTAssertEqual(text, "Hello world")
+    }
+
+    func testFR004RetryAfterIsBoundedAndHasDeterministicDefault() {
+        XCTAssertEqual(OpenAIResponsesCleaner.retryDelay(headers: [:]), .milliseconds(250))
+        XCTAssertEqual(OpenAIResponsesCleaner.retryDelay(headers: ["Retry-After": "2"]), .seconds(2))
+        XCTAssertEqual(OpenAIResponsesCleaner.retryDelay(headers: ["retry-after": "20"]), .seconds(5))
     }
 }

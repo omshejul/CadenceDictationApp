@@ -5,9 +5,15 @@ final class SQLiteHistoryStore: @unchecked Sendable, HistoryPersisting, Recovery
     private var database: OpaquePointer?
     private let url: URL
     private var retentionPolicy: RetentionPolicy
+    private let recoveryCipher: RecoveryCipher
 
-    init(url: URL? = nil, retentionPolicy: RetentionPolicy = .keep) throws {
+    init(
+        url: URL? = nil,
+        retentionPolicy: RetentionPolicy = .keep,
+        recoveryCipher: RecoveryCipher? = nil
+    ) throws {
         self.retentionPolicy = retentionPolicy
+        self.recoveryCipher = try recoveryCipher ?? (url == nil ? .persistent() : .ephemeral())
         if let url {
             self.url = url
         } else {
@@ -32,13 +38,39 @@ final class SQLiteHistoryStore: @unchecked Sendable, HistoryPersisting, Recovery
         try await enforceRetention(now: Date())
     }
 
+    func repairIndexes() async throws {
+        let check = try prepare("PRAGMA quick_check")
+        defer { sqlite3_finalize(check) }
+        guard sqlite3_step(check) == SQLITE_ROW, string(check, 0) == "ok" else {
+            throw CadenceError.persistenceFailed(code: "INTEGRITY")
+        }
+        try execute("BEGIN IMMEDIATE")
+        do {
+            try execute("DELETE FROM sessions_fts")
+            try execute(
+                "INSERT INTO sessions_fts(session_id, raw_text, final_text) SELECT id, raw_text, final_text FROM sessions"
+            )
+            try execute("COMMIT")
+        } catch {
+            try? execute("ROLLBACK")
+            throw error
+        }
+    }
+
     func save(_ session: DictationSession) async throws {
         guard retentionPolicy != .never else { return }
         let sql = """
-            INSERT OR REPLACE INTO sessions
+            INSERT INTO sessions
             (id, created_at, completed_at, duration, language, app_category, bundle_id, raw_text, final_text,
              insertion_strategy, status, error_code, latency_ms)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+              created_at=excluded.created_at, completed_at=excluded.completed_at,
+              duration=excluded.duration, language=excluded.language,
+              app_category=excluded.app_category, bundle_id=excluded.bundle_id,
+              raw_text=excluded.raw_text, final_text=excluded.final_text,
+              insertion_strategy=excluded.insertion_strategy, status=excluded.status,
+              error_code=excluded.error_code, latency_ms=excluded.latency_ms
             """
         let statement = try prepare(sql)
         defer { sqlite3_finalize(statement) }
@@ -72,17 +104,18 @@ final class SQLiteHistoryStore: @unchecked Sendable, HistoryPersisting, Recovery
             SELECT id, created_at, completed_at, duration, language, app_category, bundle_id, raw_text,
                    final_text, insertion_strategy, status, error_code, latency_ms
             FROM sessions
-            \(hasQuery ? "WHERE final_text LIKE ? OR raw_text LIKE ?" : "")
+            \(hasQuery ? "WHERE id IN (SELECT session_id FROM sessions_fts WHERE sessions_fts MATCH ?)" : "")
             ORDER BY created_at DESC LIMIT ?
             """
         let statement = try prepare(sql)
         defer { sqlite3_finalize(statement) }
         var limitIndex: Int32 = 1
         if hasQuery {
-            let pattern = "%\(query.text)%"
-            bind(pattern, at: 1, to: statement)
-            bind(pattern, at: 2, to: statement)
-            limitIndex = 3
+            let terms = query.text.split(whereSeparator: { $0.isWhitespace }).map {
+                "\"\($0.replacingOccurrences(of: "\"", with: "\"\""))\""
+            }.joined(separator: " AND ")
+            bind(terms, at: 1, to: statement)
+            limitIndex = 2
         }
         sqlite3_bind_int(statement, limitIndex, Int32(max(1, min(query.limit, 1_000))))
         var results: [DictationSession] = []
@@ -143,13 +176,14 @@ final class SQLiteHistoryStore: @unchecked Sendable, HistoryPersisting, Recovery
 
     func save(_ item: RecoveryItem) async throws {
         guard retentionPolicy != .never else { return }
+        let encryptedText = try recoveryCipher.encrypt(item.text)
         let statement = try prepare(
             "INSERT OR REPLACE INTO recovery (id, session_id, text, created_at, expires_at, retry_count, reason) VALUES (?, ?, ?, ?, ?, ?, ?)"
         )
         defer { sqlite3_finalize(statement) }
         bind(item.id.uuidString, at: 1, to: statement)
         bind(item.sessionID.rawValue.uuidString, at: 2, to: statement)
-        bind(item.text, at: 3, to: statement)
+        bind(encryptedText, at: 3, to: statement)
         sqlite3_bind_double(statement, 4, item.createdAt.timeIntervalSince1970)
         sqlite3_bind_double(statement, 5, item.expiresAt.timeIntervalSince1970)
         sqlite3_bind_int(statement, 6, Int32(item.retryCount))
@@ -172,11 +206,13 @@ final class SQLiteHistoryStore: @unchecked Sendable, HistoryPersisting, Recovery
                 let sessionID = UUID(uuidString: string(statement, 1) ?? ""),
                 let reason = RecoveryReason(rawValue: string(statement, 6) ?? "")
             else { continue }
+            guard let storedText = string(statement, 2) else { continue }
+            let plaintext = try recoveryCipher.decrypt(storedText)
             items.append(
                 RecoveryItem(
                     id: id,
                     sessionID: SessionID(sessionID),
-                    text: string(statement, 2) ?? "",
+                    text: plaintext,
                     createdAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, 3)),
                     expiresAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, 4)),
                     retryCount: Int(sqlite3_column_int(statement, 5)),
@@ -198,22 +234,58 @@ final class SQLiteHistoryStore: @unchecked Sendable, HistoryPersisting, Recovery
         try execute("PRAGMA journal_mode=WAL")
         try execute("PRAGMA foreign_keys=ON")
         try execute("CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY)")
-        try execute(
-            """
-            CREATE TABLE IF NOT EXISTS sessions (
-              id TEXT PRIMARY KEY, created_at REAL NOT NULL, completed_at REAL, duration REAL NOT NULL,
-              language TEXT NOT NULL, app_category TEXT NOT NULL, bundle_id TEXT, raw_text TEXT, final_text TEXT,
-              insertion_strategy TEXT, status TEXT NOT NULL, error_code TEXT, latency_ms INTEGER
-            )
-            """)
-        try execute(
-            """
-            CREATE TABLE IF NOT EXISTS recovery (
-              id TEXT PRIMARY KEY, session_id TEXT NOT NULL, text TEXT NOT NULL, created_at REAL NOT NULL,
-              expires_at REAL NOT NULL, retry_count INTEGER NOT NULL, reason TEXT NOT NULL
-            )
-            """)
-        try execute("INSERT OR IGNORE INTO schema_migrations(version) VALUES (1)")
+        try execute("BEGIN IMMEDIATE")
+        do {
+            if !hasMigration(1) {
+                try execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS sessions (
+                      id TEXT PRIMARY KEY, created_at REAL NOT NULL, completed_at REAL, duration REAL NOT NULL,
+                      language TEXT NOT NULL, app_category TEXT NOT NULL, bundle_id TEXT, raw_text TEXT, final_text TEXT,
+                      insertion_strategy TEXT, status TEXT NOT NULL, error_code TEXT, latency_ms INTEGER
+                    )
+                    """)
+                try execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS recovery (
+                      id TEXT PRIMARY KEY, session_id TEXT NOT NULL, text TEXT NOT NULL, created_at REAL NOT NULL,
+                      expires_at REAL NOT NULL, retry_count INTEGER NOT NULL, reason TEXT NOT NULL
+                    )
+                    """)
+                try execute("INSERT INTO schema_migrations(version) VALUES (1)")
+            }
+            if !hasMigration(2) {
+                try execute(
+                    "CREATE VIRTUAL TABLE sessions_fts USING fts5(session_id UNINDEXED, raw_text, final_text)"
+                )
+                try execute(
+                    "INSERT INTO sessions_fts(session_id, raw_text, final_text) SELECT id, raw_text, final_text FROM sessions"
+                )
+                try execute(
+                    "CREATE TRIGGER sessions_fts_insert AFTER INSERT ON sessions BEGIN INSERT INTO sessions_fts(session_id, raw_text, final_text) VALUES (new.id, new.raw_text, new.final_text); END"
+                )
+                try execute(
+                    "CREATE TRIGGER sessions_fts_update AFTER UPDATE ON sessions BEGIN DELETE FROM sessions_fts WHERE session_id = old.id; INSERT INTO sessions_fts(session_id, raw_text, final_text) VALUES (new.id, new.raw_text, new.final_text); END"
+                )
+                try execute(
+                    "CREATE TRIGGER sessions_fts_delete AFTER DELETE ON sessions BEGIN DELETE FROM sessions_fts WHERE session_id = old.id; END"
+                )
+                try execute("INSERT INTO schema_migrations(version) VALUES (2)")
+            }
+            try execute("COMMIT")
+        } catch {
+            try? execute("ROLLBACK")
+            throw error
+        }
+    }
+
+    private func hasMigration(_ version: Int32) -> Bool {
+        guard let statement = try? prepare("SELECT 1 FROM schema_migrations WHERE version = ?") else {
+            return false
+        }
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_int(statement, 1, version)
+        return sqlite3_step(statement) == SQLITE_ROW
     }
 
     private func prepare(_ sql: String) throws -> OpaquePointer {

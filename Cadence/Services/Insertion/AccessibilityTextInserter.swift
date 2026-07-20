@@ -20,11 +20,14 @@ actor AccessibilityTextInserter: TextInserting {
             await copyToClipboard(request.text)
             return failed(.focusChanged, strategy: .clipboardRecovery)
         }
-        if directInsert(request.text, allowsSelectionReplacement: request.allowsSelectionReplacement) {
+        let policy = InsertionAdapterCatalog.policy(for: current.bundleID)
+        if policy.allowsAccessibility,
+            directInsert(request.text, allowsSelectionReplacement: request.allowsSelectionReplacement)
+        {
             completedIDs.insert(request.insertionID)
             return InsertionResult(confirmed: true, strategy: .accessibility, recoveryReason: nil)
         }
-        if await paste(request.text) {
+        if policy.allowsPaste, await paste(request.text) {
             completedIDs.insert(request.insertionID)
             return InsertionResult(confirmed: true, strategy: .paste, recoveryReason: nil)
         }

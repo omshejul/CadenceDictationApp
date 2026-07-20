@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import SwiftUI
+import UniformTypeIdentifiers
 
 @MainActor
 final class AppModel: ObservableObject {
@@ -12,20 +13,43 @@ final class AppModel: ObservableObject {
     @Published var onboardingComplete: Bool
     @Published var statusMessage = "Ready"
     @Published var handsFree = false
-    @Published var selectedLanguage = "en"
+    @Published var selectedLanguage =
+        UserDefaults.standard.string(forKey: "language")
+        ?? AppModel.defaultLanguage
+    {
+        didSet { UserDefaults.standard.set(selectedLanguage, forKey: "language") }
+    }
     @Published var cleanupMode = CleanupMode.balanced
     @Published var contextEnabled = true {
         didSet { Task { await contextReader.setContextEnabled(contextEnabled) } }
     }
-    @Published var retentionPolicy = RetentionPolicy.keep
+    @Published var retentionPolicy =
+        RetentionPolicy(
+            rawValue: UserDefaults.standard.string(forKey: "retentionPolicy") ?? "keep") ?? .keep
     @Published var historySearch = ""
+    @Published private(set) var transformProposal: TransformProposal?
+    @Published private(set) var isTransforming = false
+    @Published private(set) var transformMessage = "Select text to rewrite, or place the caret to generate."
+    @Published var launchAtLogin = LaunchAtLoginService.isEnabled
+    @Published private(set) var utilityMessage = ""
+    @Published private(set) var audioDevices = AudioDeviceCatalog.inputDevices()
+    @Published var selectedAudioDeviceID: String? = UserDefaults.standard.string(forKey: "audioDeviceID") {
+        didSet { UserDefaults.standard.set(selectedAudioDeviceID, forKey: "audioDeviceID") }
+    }
+    @Published var pushToTalkBinding =
+        PushToTalkBinding(
+            rawValue: UserDefaults.standard.string(forKey: "pushToTalkBinding") ?? "fn") ?? .function
+    @Published private(set) var shortcutMessage = ""
 
     let credentialStore: any CredentialStoring
     private let historyStore: any HistoryPersisting
     private let recoveryStore: any RecoveryPersisting
     private let personalizationStore: PersonalizationStore
     private let contextReader: AccessibilityContextReader
+    private let textInserter: any TextInserting
+    private let historyCleaner: any CleaningUp
     private let coordinator: DictationCoordinator
+    private let commandMode: CommandModeCoordinator
     private var pollTask: Task<Void, Never>?
     private var shortcutMonitor: GlobalShortcutMonitor?
     private var handsFreeCapTask: Task<Void, Never>?
@@ -38,11 +62,14 @@ final class AppModel: ObservableObject {
         credentialStore = credential
         let history: any HistoryPersisting
         let recovery: any RecoveryPersisting
-        if let sqlite = try? SQLiteHistoryStore() {
+        let initialRetention =
+            RetentionPolicy(
+                rawValue: UserDefaults.standard.string(forKey: "retentionPolicy") ?? "keep") ?? .keep
+        if let sqlite = try? SQLiteHistoryStore(retentionPolicy: initialRetention) {
             history = sqlite
             recovery = sqlite
         } else {
-            history = MemoryHistoryStore()
+            history = MemoryHistoryStore(retentionPolicy: initialRetention)
             recovery = MemoryRecoveryStore()
         }
         historyStore = history
@@ -50,38 +77,70 @@ final class AppModel: ObservableObject {
         personalizationStore = PersonalizationStore()
         let context = AccessibilityContextReader()
         contextReader = context
+        let inserter = AccessibilityTextInserter(contextReader: context)
+        textInserter = inserter
         let baseCleaner = OpenAIResponsesCleaner(credentialStore: credential)
+        let personalizedCleaner = PersonalizedCleanup(base: baseCleaner, store: personalizationStore)
+        historyCleaner = personalizedCleaner
         coordinator = DictationCoordinator(
             audio: AVAudioCaptureService(),
             transcriber: OpenAIRealtimeTranscriber(credentialStore: credential),
-            cleaner: PersonalizedCleanup(base: baseCleaner, store: personalizationStore),
+            cleaner: personalizedCleaner,
             context: context,
-            inserter: AccessibilityTextInserter(contextReader: context),
+            inserter: inserter,
             history: history,
             recovery: recovery
         )
+        commandMode = CommandModeCoordinator(
+            selectionReader: context,
+            contextReader: context,
+            transformer: OpenAITransformService(credentialStore: credential),
+            inserter: inserter
+        )
+        configureShortcutMonitor()
+        Task { await refreshAll() }
+    }
+
+    private func configureShortcutMonitor() {
+        shortcutMonitor?.stop()
         shortcutMonitor = GlobalShortcutMonitor(
             onPushStart: { [weak self] in self?.startDictation() },
             onPushStop: { [weak self] in self?.stopDictation() },
-            onHandsFree: { [weak self] in self?.toggleHandsFree() }
+            onHandsFree: { [weak self] in self?.toggleHandsFree() },
+            onCommandMode: { [weak self] in self?.prepareDefaultTransform() },
+            onScratchpad: { NotificationCenter.default.post(name: .cadenceOpenScratchpad, object: nil) },
+            pushBinding: pushToTalkBinding
         )
         shortcutMonitor?.start()
-        Task { await refreshAll() }
     }
 
     deinit { pollTask?.cancel() }
 
     func startDictation() {
-        guard dictationState == .idle else { return }
+        switch dictationState {
+        case .idle:
+            break
+        case .succeeded, .recoverableFailure, .fatalFailure:
+            Task {
+                await coordinator.reset()
+                dictationState = .idle
+                startDictation()
+            }
+            return
+        default:
+            return
+        }
         statusMessage = "Preparing microphone"
         Task {
-            await coordinator.start(language: selectedLanguage, cleanupMode: cleanupMode)
+            await coordinator.start(
+                language: selectedLanguage, cleanupMode: cleanupMode, deviceID: selectedAudioDeviceID)
             beginPolling()
         }
     }
 
     func stopDictation() {
         handsFreeCapTask?.cancel()
+        handsFree = false
         Task { await coordinator.stop() }
     }
 
@@ -95,7 +154,6 @@ final class AppModel: ObservableObject {
                 statusMessage = "Hands-free stops in one minute"
                 try? await Task.sleep(for: .seconds(60))
                 guard !Task.isCancelled else { return }
-                handsFree = false
                 stopDictation()
             }
         } else {
@@ -133,7 +191,9 @@ final class AppModel: ObservableObject {
         let (_, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw CadenceError.offline }
         switch http.statusCode {
-        case 200..<300: try await credentialStore.saveAPIKey(SensitiveValue(key))
+        case 200..<300:
+            await coordinator.cancel()
+            try await credentialStore.saveAPIKey(SensitiveValue(key))
         case 401: throw CadenceError.invalidCredential
         case 403: throw CadenceError.insufficientProviderAccess
         case 429: throw CadenceError.rateLimited
@@ -141,7 +201,31 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func removeKey() async throws { try await credentialStore.removeAPIKey() }
+    func removeKey() async throws {
+        await coordinator.cancel()
+        try await credentialStore.removeAPIKey()
+    }
+
+    func selectPushToTalk(_ binding: PushToTalkBinding) {
+        if let conflict = ShortcutConflictDetector.conflict(for: binding) {
+            shortcutMessage = conflict
+            return
+        }
+        pushToTalkBinding = binding
+        UserDefaults.standard.set(binding.rawValue, forKey: "pushToTalkBinding")
+        configureShortcutMonitor()
+        shortcutMessage = "Push-to-talk: \(binding.title). Hands-free: \(binding.handsFreeTitle)."
+    }
+
+    func refreshAudioDevices() {
+        audioDevices = AudioDeviceCatalog.inputDevices()
+        if let selectedAudioDeviceID,
+            !audioDevices.contains(where: { $0.id == selectedAudioDeviceID })
+        {
+            self.selectedAudioDeviceID = nil
+            utilityMessage = "The selected microphone disappeared; Cadence will use the system default."
+        }
+    }
 
     func refreshAll() async {
         history = (try? await historyStore.search(HistoryQuery(text: historySearch, limit: 250))) ?? []
@@ -165,11 +249,92 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func pasteAgain(_ session: DictationSession) {
+        guard let text = session.finalText ?? session.rawText, !text.isEmpty else { return }
+        Task {
+            let focus = await contextReader.snapshot()
+            let result = await textInserter.insert(
+                InsertionRequest(
+                    insertionID: UUID(),
+                    sessionID: SessionID(session.id),
+                    text: text,
+                    originalFocus: focus,
+                    allowsSelectionReplacement: false
+                ))
+            statusMessage =
+                result.confirmed
+                ? "Pasted history into the focused app."
+                : "Insertion was not confirmed; the text was copied to the clipboard."
+        }
+    }
+
+    func retryRecovery(_ item: RecoveryItem) {
+        Task {
+            let focus = await contextReader.snapshot()
+            let result = await textInserter.insert(
+                InsertionRequest(
+                    insertionID: UUID(),
+                    sessionID: item.sessionID,
+                    text: item.text,
+                    originalFocus: focus,
+                    allowsSelectionReplacement: false
+                ))
+            if result.confirmed {
+                try? await recoveryStore.remove(id: item.id)
+                statusMessage = "Recovered text inserted."
+            } else {
+                var updated = item
+                updated.retryCount += 1
+                try? await recoveryStore.save(updated)
+                statusMessage = "Retry was unconfirmed; the text remains in Recovery and on the clipboard."
+            }
+            await refreshAll()
+        }
+    }
+
+    func retryCleanup(_ session: DictationSession) {
+        guard let raw = session.rawText, !raw.isEmpty else {
+            statusMessage = "No raw transcript is available to clean again."
+            return
+        }
+        statusMessage = "Cleaning history item again…"
+        Task {
+            let focus = await contextReader.snapshot()
+            do {
+                let result = try await historyCleaner.clean(
+                    CleanupRequest(
+                        sessionID: SessionID(session.id),
+                        mode: cleanupMode,
+                        transcript: raw,
+                        language: session.language,
+                        appCategory: session.appCategory,
+                        bundleID: session.bundleID,
+                        beforeCursor: focus.beforeCursor,
+                        afterCursor: focus.afterCursor,
+                        style: .neutral
+                    ))
+                var updated = session
+                updated.finalText = result.text
+                updated.status = "cleaned"
+                try await historyStore.save(updated)
+                statusMessage = "Cleanup updated. Review the raw and cleaned text before pasting."
+                await refreshAll()
+            } catch let error as CadenceError {
+                statusMessage = "\(error.code): Cleanup retry failed; the saved text is unchanged."
+            } catch {
+                statusMessage = "Cleanup retry failed; the saved text is unchanged."
+            }
+        }
+    }
+
     func applyRetention(_ policy: RetentionPolicy) {
         retentionPolicy = policy
+        UserDefaults.standard.set(policy.rawValue, forKey: "retentionPolicy")
         Task {
             if let sqlite = historyStore as? SQLiteHistoryStore {
                 try? await sqlite.setRetentionPolicy(policy)
+            } else if let memory = historyStore as? MemoryHistoryStore {
+                try? await memory.setRetentionPolicy(policy)
             } else {
                 try? await historyStore.enforceRetention(now: Date())
             }
@@ -180,15 +345,172 @@ final class AppModel: ObservableObject {
     func savePersonalization(_ update: (inout PersonalizationSnapshot) -> Void) {
         var value = personalization
         update(&value)
+        personalization = value
         Task {
             do {
                 try await personalizationStore.update(value)
                 personalization = value
                 statusMessage = "Saved"
             } catch {
+                personalization = await personalizationStore.load()
                 statusMessage = "Could not save because an entry conflicts."
             }
         }
+    }
+
+    func setLaunchAtLogin(_ enabled: Bool) {
+        do {
+            try LaunchAtLoginService.setEnabled(enabled)
+            launchAtLogin = LaunchAtLoginService.isEnabled
+            utilityMessage = launchAtLogin ? "Cadence will launch at login." : "Launch at login is off."
+        } catch {
+            launchAtLogin = LaunchAtLoginService.isEnabled
+            utilityMessage = "macOS could not update the launch-at-login setting."
+        }
+    }
+
+    func exportDiagnostics() {
+        do {
+            let data = try DiagnosticsService.makeReport(
+                sessions: history,
+                recoveryCount: recoveryItems.count,
+                dictionaryCount: personalization.dictionary.count,
+                snippetCount: personalization.snippets.count,
+                retentionPolicy: retentionPolicy,
+                contextEnabled: contextEnabled
+            )
+            guard
+                let url = saveURL(
+                    title: "Export Redacted Diagnostics",
+                    filename: "cadence-diagnostics.json",
+                    allowedContentTypes: [.json]
+                )
+            else { return }
+            try data.write(to: url, options: .atomic)
+            utilityMessage = "Exported content-free diagnostics."
+        } catch {
+            utilityMessage = "Diagnostics export failed. No report was written."
+        }
+    }
+
+    func exportPersonalization() {
+        do {
+            let data = try PersonalizationArchiveService.encode(personalization)
+            guard
+                let url = saveURL(
+                    title: "Export Dictionary and Snippets",
+                    filename: "cadence-personalization.json",
+                    allowedContentTypes: [.json]
+                )
+            else { return }
+            try data.write(to: url, options: .atomic)
+            utilityMessage = "Exported dictionary and snippets."
+        } catch {
+            utilityMessage = "Personalization export failed."
+        }
+    }
+
+    func importPersonalization() {
+        let panel = NSOpenPanel()
+        panel.title = "Import Dictionary and Snippets"
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let archive = try PersonalizationArchiveService.decode(Data(contentsOf: url))
+            let merged = PersonalizationArchiveService.merging(archive, into: personalization)
+            let addedDictionary = merged.dictionary.count - personalization.dictionary.count
+            let addedSnippets = merged.snippets.count - personalization.snippets.count
+            Task {
+                do {
+                    try await personalizationStore.update(merged)
+                    personalization = merged
+                    utilityMessage =
+                        "Imported \(addedDictionary) dictionary entries and \(addedSnippets) snippets."
+                } catch {
+                    utilityMessage = "Import contains conflicting or invalid entries."
+                }
+            }
+        } catch {
+            utilityMessage = "Import failed. Choose a valid Cadence JSON archive."
+        }
+    }
+
+    func repairLocalData() {
+        Task {
+            do {
+                if let sqlite = historyStore as? SQLiteHistoryStore {
+                    try await sqlite.repairIndexes()
+                }
+                await refreshAll()
+                utilityMessage = "Local database integrity passed and search indexes were rebuilt."
+            } catch let error as CadenceError {
+                utilityMessage = "\(error.code): Local database repair could not complete."
+            } catch {
+                utilityMessage = "Local database repair could not complete."
+            }
+        }
+    }
+
+    func resetLocalContent() {
+        Task {
+            for session in history { try? await historyStore.delete(id: session.id) }
+            for item in recoveryItems { try? await recoveryStore.remove(id: item.id) }
+            try? await personalizationStore.update(PersonalizationStore.defaults)
+            await refreshAll()
+            utilityMessage =
+                "Deleted local history, Recovery, dictionary, and snippets; styles, transforms, and Scratchpad were restored to defaults. The API key was kept."
+        }
+    }
+
+    func prepareDefaultTransform() {
+        guard let preset = personalization.transforms.first(where: \.isEnabled) else {
+            transformMessage = "Enable a transform first."
+            return
+        }
+        prepareTransform(preset)
+    }
+
+    func prepareTransform(_ preset: TransformPreset) {
+        guard !isTransforming else { return }
+        isTransforming = true
+        transformMessage = "Transforming selected text"
+        Task {
+            do {
+                transformProposal = try await commandMode.prepare(preset: preset, language: selectedLanguage)
+                transformMessage = "Review the change before accepting."
+            } catch let error as CadenceError {
+                transformMessage =
+                    "\(error.code): Use an editable, non-secure field with at most 10,000 selected characters."
+            } catch {
+                transformMessage = "Transform failed. The selected text was not changed."
+            }
+            isTransforming = false
+        }
+    }
+
+    func acceptTransform() {
+        guard let proposal = transformProposal else { return }
+        Task {
+            let result = await commandMode.accept(proposal)
+            if result.confirmed {
+                transformMessage = "Transform inserted. Revert uses the destination app's Undo."
+                transformProposal = nil
+            } else {
+                transformMessage =
+                    "Focus changed or insertion was unconfirmed. The original text was not replaced."
+            }
+        }
+    }
+
+    func dismissTransform() {
+        transformProposal = nil
+        transformMessage = "Transform cancelled. The original text was not changed."
+    }
+
+    func revertLastTransform() {
+        SystemUndoService.undo()
+        transformMessage = "Sent Undo to the focused app."
     }
 
     private func beginPolling() {
@@ -202,6 +524,13 @@ final class AppModel: ObservableObject {
                 switch next {
                 case .succeeded, .recoverableFailure, .fatalFailure:
                     await refreshAll()
+                    let terminalMessage = statusMessage
+                    try? await Task.sleep(for: .seconds(2))
+                    guard !Task.isCancelled else { return }
+                    await coordinator.reset()
+                    dictationState = .idle
+                    partialTranscript = ""
+                    statusMessage = terminalMessage == "Ready" ? "Ready" : "Ready · \(terminalMessage)"
                     return
                 default: break
                 }
@@ -209,6 +538,28 @@ final class AppModel: ObservableObject {
             }
         }
     }
+
+    private func saveURL(
+        title: String,
+        filename: String,
+        allowedContentTypes: [UTType]
+    ) -> URL? {
+        let panel = NSSavePanel()
+        panel.title = title
+        panel.nameFieldStringValue = filename
+        panel.allowedContentTypes = allowedContentTypes
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
+    private static var defaultLanguage: String {
+        let supported = Set(["en", "hi", "es", "fr", "de"])
+        let code = Locale.current.language.languageCode?.identifier ?? "en"
+        return supported.contains(code) ? code : "en"
+    }
+}
+
+extension Notification.Name {
+    static let cadenceOpenScratchpad = Notification.Name("com.omshejul.cadence.open-scratchpad")
 }
 
 extension DictationState {

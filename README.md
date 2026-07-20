@@ -220,6 +220,7 @@ make bootstrap   # verify Xcode/XcodeGen, generate project, never install silent
 make build       # Debug build, no secret output
 make test        # all unit and contract tests
 make test-fast   # unit tests excluding live/manual integration
+make test-live   # authorized microphone gate plus live Responses and Realtime protocol smokes
 make lint        # swift-format lint plus repository safety checks
 make run         # build and launch executable through Scripts/run-dev.sh
 make package     # unsigned local .app until release signing is configured

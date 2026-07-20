@@ -8,6 +8,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         _ = notification
         NSApplication.shared.activate(ignoringOtherApps: true)
+        NotificationCenter.default.addObserver(
+            forName: .cadenceOpenScratchpad, object: nil, queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                NSApplication.shared.activate(ignoringOtherApps: true)
+                NSApplication.shared.windows.first(where: { $0.canBecomeMain && !($0 is NSPanel) })?
+                    .makeKeyAndOrderFront(nil)
+            }
+        }
     }
 
     func configure(model: AppModel) {

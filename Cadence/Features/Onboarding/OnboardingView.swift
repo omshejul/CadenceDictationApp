@@ -7,6 +7,8 @@ struct OnboardingView: View {
     @State private var key = ""
     @State private var keyStatus = ""
     @State private var validating = false
+    @State private var practiceText = ""
+    @State private var showKey = false
 
     private let titles = [
         "Welcome", "Microphone", "Accessibility", "OpenAI key", "Shortcut", "Practice", "Ready",
@@ -52,6 +54,11 @@ struct OnboardingView: View {
                 PermissionRow(title: "Microphone", granted: PermissionCenter.hasMicrophoneAccess) {
                     Task { _ = await PermissionCenter.requestMicrophone() }
                 }
+                Picker("Microphone", selection: $model.selectedAudioDeviceID) {
+                    Text("System Default").tag(String?.none)
+                    ForEach(model.audioDevices) { Text($0.name).tag(Optional($0.id)) }
+                }
+                Button("Refresh Microphones") { model.refreshAudioDevices() }
             }
         case 2:
             VStack(spacing: 12) {
@@ -65,10 +72,15 @@ struct OnboardingView: View {
         case 3:
             VStack(alignment: .leading, spacing: 10) {
                 Text("Paste your own OpenAI API key. It is validated and stored only in your Keychain.")
-                SecureField("API key", text: $key)
-                    .textFieldStyle(.roundedBorder)
-                    .accessibilityLabel("OpenAI API key")
+                if showKey {
+                    TextField("API key", text: $key).textFieldStyle(.roundedBorder)
+                        .accessibilityLabel("OpenAI API key")
+                } else {
+                    SecureField("API key", text: $key).textFieldStyle(.roundedBorder)
+                        .accessibilityLabel("OpenAI API key")
+                }
                 HStack {
+                    Toggle("Show", isOn: $showKey).toggleStyle(.button)
                     Button(validating ? "Validating…" : "Validate and Save") { validateKey() }
                         .disabled(validating || key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     Text(keyStatus).foregroundStyle(keyStatus == "Key saved" ? .green : .secondary)
@@ -76,19 +88,32 @@ struct OnboardingView: View {
             }
         case 4:
             VStack(spacing: 8) {
-                Text("Hold Fn to dictate. Press Fn+Space to toggle hands-free mode.")
-                Text("If another app reserves Fn, use the menu bar or configure a fallback in Settings.")
-                    .foregroundStyle(.secondary)
+                Picker(
+                    "Push-to-talk",
+                    selection: Binding(
+                        get: { model.pushToTalkBinding },
+                        set: { model.selectPushToTalk($0) })
+                ) {
+                    ForEach(PushToTalkBinding.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                Text(
+                    "Hold \(model.pushToTalkBinding.title) to dictate. Press \(model.pushToTalkBinding.handsFreeTitle) for hands-free."
+                )
+                if !model.shortcutMessage.isEmpty {
+                    Text(model.shortcutMessage).foregroundStyle(.secondary)
+                }
             }
         case 5:
             VStack(spacing: 12) {
                 Text("Try the complete pipeline here. Hold Fn, speak, then release.")
-                TextEditor(text: .constant("Practice output will be inserted into the app you had focused."))
+                TextEditor(text: $practiceText)
                     .frame(height: 100)
                     .border(.separator)
-                Button(model.dictationState.isListening ? "Stop Practice" : "Start Practice") {
-                    model.dictationState.isListening ? model.stopDictation() : model.startDictation()
-                }
+                    .accessibilityLabel("Practice dictation field")
+                Text(
+                    "Click the field, then use your push-to-talk shortcut. Raw and cleaned text will appear in History after insertion."
+                )
+                .foregroundStyle(.secondary)
             }
         default:
             VStack(spacing: 8) {

@@ -48,6 +48,7 @@ struct HomeView: View {
                             NSPasteboard.general.clearContents()
                             NSPasteboard.general.setString(item.text, forType: .string)
                         }
+                        Button("Retry") { model.retryRecovery(item) }
                         Button("Delete", role: .destructive) { model.deleteRecovery(item.id) }
                     }
                     .padding(.vertical, 6)
