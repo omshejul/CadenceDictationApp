@@ -38,25 +38,6 @@ final class SQLiteHistoryStore: @unchecked Sendable, HistoryPersisting, Recovery
         try await enforceRetention(now: Date())
     }
 
-    func repairIndexes() async throws {
-        let check = try prepare("PRAGMA quick_check")
-        defer { sqlite3_finalize(check) }
-        guard sqlite3_step(check) == SQLITE_ROW, string(check, 0) == "ok" else {
-            throw CadenceError.persistenceFailed(code: "INTEGRITY")
-        }
-        try execute("BEGIN IMMEDIATE")
-        do {
-            try execute("DELETE FROM sessions_fts")
-            try execute(
-                "INSERT INTO sessions_fts(session_id, raw_text, final_text) SELECT id, raw_text, final_text FROM sessions"
-            )
-            try execute("COMMIT")
-        } catch {
-            try? execute("ROLLBACK")
-            throw error
-        }
-    }
-
     func save(_ session: DictationSession) async throws {
         guard retentionPolicy != .never else { return }
         let sql = """

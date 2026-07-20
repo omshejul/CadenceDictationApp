@@ -13,8 +13,4 @@ enum RecordingLogStore {
         guard let data = try? JSONEncoder().encode(Array(entries.prefix(limit))) else { return }
         defaults.set(data, forKey: key)
     }
-
-    static func clear(defaults: UserDefaults = .standard) {
-        defaults.removeObject(forKey: key)
-    }
 }

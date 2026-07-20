@@ -229,11 +229,6 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func clearRecordingLog() {
-        recordingLog = []
-        RecordingLogStore.clear()
-    }
-
     private func record(_ state: DictationState, metrics: RecordingMetrics) {
         guard let sessionID = state.sessionID else { return }
         recordingLog.insert(

@@ -12,7 +12,5 @@ final class RecordingLogStoreTests: XCTestCase {
         RecordingLogStore.save([entry], defaults: defaults)
 
         XCTAssertEqual(RecordingLogStore.load(defaults: defaults), [entry])
-        RecordingLogStore.clear(defaults: defaults)
-        XCTAssertTrue(RecordingLogStore.load(defaults: defaults).isEmpty)
     }
 }
