@@ -14,6 +14,7 @@ final class OpenAIContractTests: XCTestCase {
     func testFR003UsesRealtimeTranscriptionIntentAndModelInTheirRequiredPositions() {
         XCTAssertEqual(OpenAIRealtimeTranscriber.connectionIntent, "transcription")
         XCTAssertEqual(OpenAIRealtimeTranscriber.transcriptionModel, "gpt-realtime-whisper")
+        XCTAssertEqual(OpenAIRealtimeTranscriber.noiseReductionType, "far_field")
     }
 
     func testFR003ReconnectUsesRequiredExponentialSchedule() {

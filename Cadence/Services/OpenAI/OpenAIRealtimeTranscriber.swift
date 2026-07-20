@@ -23,6 +23,7 @@ actor OpenAIRealtimeTranscriber: Transcribing {
     ]
     static let connectionIntent = "transcription"
     static let transcriptionModel = "gpt-realtime-whisper"
+    static let noiseReductionType = "far_field"
 
     init(credentialStore: any CredentialStoring, urlSession: URLSession = .shared) {
         self.credentialStore = credentialStore
@@ -156,6 +157,7 @@ actor OpenAIRealtimeTranscriber: Transcribing {
                             language: configuration.language == "auto" ? nil : configuration.language,
                             delay: configuration.delay.rawValue
                         ),
+                        noiseReduction: .init(type: Self.noiseReductionType),
                         turnDetection: nil
                     )
                 )
@@ -283,12 +285,17 @@ private struct SessionUpdate: Encodable {
                     let language: String?
                     let delay: String
                 }
+                struct NoiseReduction: Encodable {
+                    let type: String
+                }
                 let format: Format
                 let transcription: Transcription
+                let noiseReduction: NoiseReduction
                 let turnDetection: String?
 
                 enum CodingKeys: String, CodingKey {
                     case format, transcription
+                    case noiseReduction = "noise_reduction"
                     case turnDetection = "turn_detection"
                 }
             }

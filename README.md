@@ -432,6 +432,7 @@ Session update payload:
           "language": "en",
           "delay": "medium"
         },
+        "noise_reduction": { "type": "far_field" },
         "turn_detection": null
       }
     }
@@ -546,7 +547,7 @@ Use `AVAudioEngine` input-node taps. Convert device-native audio off the real-ti
 Pipeline:
 
 ```text
-Input tap → preallocated ring buffer → conversion actor → 50 ms PCM chunks
+Input tap → preallocated ring buffer → conversion actor → adaptive gain + soft limiter → 50 ms PCM chunks
           ↘ level meter stream (RMS + peak, 30 Hz maximum UI updates)
 ```
 
@@ -555,7 +556,8 @@ Requirements:
 - The tap callback performs bounded copies into preallocated storage only.
 - Handle sample-rate and channel-count changes after device switches.
 - Observe device disconnection and either fall back to system default or fail recoverably.
-- Do not apply automatic gain, noise suppression, or echo cancellation in P0.
+- Apply bounded adaptive gain only above the silence floor, with a 4× maximum and soft limiting.
+- Request `far_field` Realtime noise reduction before transcription; do not add a destructive local noise gate.
 - Do not write audio to disk by default.
 - Stop the engine on cancel, sleep, microphone loss, or key removal.
 - Tests use generated sine/noise/silence buffers, never recorded customer audio.

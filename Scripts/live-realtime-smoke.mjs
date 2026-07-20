@@ -56,6 +56,7 @@ try {
               input: {
                 format: { type: "audio/pcm", rate: 24000 },
                 transcription: { model: "gpt-realtime-whisper", language: "en", delay: "low" },
+                noise_reduction: { type: "far_field" },
                 turn_detection: null,
               },
             },

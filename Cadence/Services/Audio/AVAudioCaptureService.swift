@@ -14,6 +14,7 @@ final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
     private var activeSessionID: SessionID?
     private var sequence = 0
     private var lastLevelTime = ContinuousClock.now
+    private var enhancer = AdaptivePCMEnhancer()
 
     init() {
         let level = AsyncStream<AudioLevel>.makeStream(bufferingPolicy: .bufferingNewest(3))
@@ -28,6 +29,7 @@ final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
         let granted = await requestMicrophoneAccess()
         guard granted else { throw CadenceError.microphoneDenied }
         await stop()
+        conversionQueue.sync { enhancer.reset() }
         lock.withLock {
             activeSessionID = sessionID
             sequence = 0
@@ -83,7 +85,8 @@ final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
 
     private func convert(_ input: AVAudioPCMBuffer, sessionID: SessionID) {
         guard lock.withLock({ activeSessionID == sessionID }) else { return }
-        guard let data = PCM24kConverter.convert(input) else { return }
+        guard let converted = PCM24kConverter.convert(input) else { return }
+        let data = enhancer.process(converted)
         let currentSequence = lock.withLock {
             sequence += 1
             return sequence
