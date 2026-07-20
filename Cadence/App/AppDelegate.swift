@@ -23,7 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.capsule?.restorePosition() }
+            MainActor.assumeIsolated { self?.capsule?.recenter() }
         }
     }
 

@@ -5,30 +5,19 @@ struct CapsuleView: View {
     var onSizeChange: (CGSize) -> Void = { _ in }
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             if model.dictationState.isListening {
                 LiveWaveform(level: model.audioLevel, color: color)
             } else {
                 Image(systemName: icon).foregroundStyle(color)
             }
-            Text(model.partialTranscript.isEmpty ? model.statusMessage : model.partialTranscript)
+            Text(displayText)
                 .font(.system(size: 12, weight: .medium))
                 .fixedSize(horizontal: false, vertical: true)
-            if model.dictationState.isActive {
-                Button(dictationActionTitle, systemImage: dictationActionIcon) {
-                    model.performDictationAction()
-                }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.plain)
-                .accessibilityHint(
-                    model.dictationState.isListening
-                        ? "Finishes transcription and inserts the result"
-                        : "Cancels the current dictation step")
-            }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .frame(maxWidth: 520)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .frame(maxWidth: 460)
         .fixedSize(horizontal: true, vertical: true)
         .background(CadenceTheme.capsuleSurface, in: Capsule())
         .overlay(Capsule().strokeBorder(color.opacity(0.35)))
@@ -41,6 +30,20 @@ struct CapsuleView: View {
         .onPreferenceChange(CapsuleSizeKey.self, perform: onSizeChange)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(model.dictationState.isListening ? "Cadence is recording" : model.statusMessage)
+    }
+
+    private var displayText: String {
+        if !model.partialTranscript.isEmpty { return model.partialTranscript }
+        return switch model.dictationState {
+        case .preparing: "Starting…"
+        case .listening: "Listening"
+        case .committing: "Finishing…"
+        case .cleaning: "Cleaning up…"
+        case .inserting: "Pasting…"
+        case .recoverableFailure: "Text saved — open Cadence to retry"
+        case .fatalFailure: "Couldn’t finish — open Cadence"
+        default: model.statusMessage
+        }
     }
 
     private var icon: String {
@@ -65,13 +68,6 @@ struct CapsuleView: View {
         }
     }
 
-    private var dictationActionTitle: String {
-        model.dictationState.isListening ? "Stop" : "Cancel"
-    }
-
-    private var dictationActionIcon: String {
-        model.dictationState.isListening ? "stop.fill" : "xmark"
-    }
 }
 
 private struct LiveWaveform: View {

@@ -41,19 +41,18 @@ final class LocalPerformanceTests: XCTestCase {
         XCTAssertLessThan(start.duration(to: clock.now), .milliseconds(500))
     }
 
-    func testFR009CapsulePlacementMathWithinLocalBudget() {
+    func testFR009CapsuleCenteringMathWithinLocalBudget() {
         let screen = CGRect(x: 0, y: 0, width: 1_512, height: 982)
-        let panel = CGRect(x: 640, y: 24, width: 220, height: 54)
+        let panelSize = CGSize(width: 220, height: 54)
         let clock = ContinuousClock()
         let start = clock.now
-        var placement = CapsulePlacement(edge: .bottom, fraction: 0.5)
+        var origin = CGPoint.zero
 
         for _ in 0..<100_000 {
-            placement = CapsulePlacement.capture(panelFrame: panel, screenFrame: screen)
-            _ = placement.origin(panelSize: panel.size, screenFrame: screen)
+            origin = CapsuleLayout.centeredOrigin(panelSize: panelSize, screenFrame: screen)
         }
 
-        XCTAssertEqual(placement.edge, .bottom)
+        XCTAssertEqual(origin.x + panelSize.width / 2, screen.midX, accuracy: 0.001)
         XCTAssertLessThan(start.duration(to: clock.now), .milliseconds(500))
     }
 }
