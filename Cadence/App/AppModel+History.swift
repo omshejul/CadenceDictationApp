@@ -10,13 +10,6 @@ extension AppModel {
         }
     }
 
-    func deleteRecovery(_ id: UUID) {
-        Task {
-            try? await recoveryStore.remove(id: id)
-            await refreshAll()
-        }
-    }
-
     func pasteAgain(_ session: DictationSession) {
         guard let text = session.finalText ?? session.rawText, !text.isEmpty else { return }
         Task {
@@ -42,40 +35,6 @@ extension AppModel {
                     "Retry was unconfirmed; the text remains in Recovery and on the clipboard."
             }
             await refreshAll()
-        }
-    }
-
-    func retryCleanup(_ session: DictationSession) {
-        guard let raw = session.rawText, !raw.isEmpty else {
-            statusMessage = "No raw transcript is available to clean again."
-            return
-        }
-        statusMessage = "Cleaning history item again…"
-        Task {
-            let focus = await contextReader.snapshot()
-            do {
-                let result = try await historyCleaner.clean(
-                    CleanupRequest(
-                        sessionID: SessionID(session.id),
-                        mode: cleanupMode,
-                        transcript: raw,
-                        language: session.language,
-                        appCategory: session.appCategory,
-                        bundleID: session.bundleID,
-                        beforeCursor: focus.beforeCursor,
-                        afterCursor: focus.afterCursor,
-                        style: .neutral))
-                var updated = session
-                updated.finalText = result.text
-                updated.status = "cleaned"
-                try await historyStore.save(updated)
-                statusMessage = "Cleanup updated. Review the raw and cleaned text before pasting."
-                await refreshAll()
-            } catch let error as CadenceError {
-                statusMessage = "\(error.code): Cleanup retry failed; the saved text is unchanged."
-            } catch {
-                statusMessage = "Cleanup retry failed; the saved text is unchanged."
-            }
         }
     }
 

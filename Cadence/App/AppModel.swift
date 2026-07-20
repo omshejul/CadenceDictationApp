@@ -9,7 +9,6 @@ final class AppModel: ObservableObject {
     @Published private(set) var recordingLog = RecordingLogStore.load()
     @Published private(set) var partialTranscript = ""
     @Published private(set) var audioLevel: Float = 0
-    @Published var personalization = PersonalizationSnapshot()
     @Published var onboardingComplete: Bool
     @Published var statusMessage = "Ready"
     @Published var handsFree = false
@@ -25,7 +24,6 @@ final class AppModel: ObservableObject {
     @Published var retentionPolicy = AppModel.storedRetentionPolicy
     @Published var historySearch = ""
     @Published var launchAtLogin = LaunchAtLoginService.isEnabled
-    @Published var utilityMessage = ""
     @Published var audioDevices = AudioDeviceCatalog.inputDevices()
     @Published var selectedAudioDeviceID = UserDefaults.standard.string(forKey: "audioDeviceID") {
         didSet { UserDefaults.standard.set(selectedAudioDeviceID, forKey: "audioDeviceID") }
@@ -38,10 +36,8 @@ final class AppModel: ObservableObject {
     let credentialStore: any CredentialStoring
     let historyStore: any HistoryPersisting
     let recoveryStore: any RecoveryPersisting
-    let personalizationStore: PersonalizationStore
     let contextReader: AccessibilityContextReader
     let textInserter: any TextInserting
-    let historyCleaner: any CleaningUp
     let coordinator: DictationCoordinator
     var pollTask: Task<Void, Never>?
     var levelTask: Task<Void, Never>?
@@ -68,14 +64,12 @@ final class AppModel: ObservableObject {
         historyStore = history
         recoveryStore = recovery
         let personalization = PersonalizationStore()
-        personalizationStore = personalization
         let context = AccessibilityContextReader()
         contextReader = context
         let inserter = AccessibilityTextInserter(contextReader: context)
         textInserter = inserter
         let cleaner = PersonalizedCleanup(
             base: OpenAIResponsesCleaner(credentialStore: credential), store: personalization)
-        historyCleaner = cleaner
         let audio = AVAudioCaptureService()
         coordinator = DictationCoordinator(
             audio: audio,
@@ -147,7 +141,7 @@ final class AppModel: ObservableObject {
                 else {
                     selectedAudioDeviceID = nil
                     handsFree = false
-                    utilityMessage =
+                    statusMessage =
                         "The selected microphone disconnected. Captured speech is being finished safely."
                     await coordinator.stop()
                     return
@@ -184,7 +178,6 @@ final class AppModel: ObservableObject {
     func refreshAll() async {
         history = (try? await historyStore.search(HistoryQuery(text: historySearch, limit: 250))) ?? []
         recoveryItems = (try? await recoveryStore.pending(now: Date())) ?? []
-        personalization = await personalizationStore.load()
     }
 
     func configureShortcutMonitor() {

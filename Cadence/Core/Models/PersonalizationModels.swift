@@ -7,20 +7,6 @@ struct DictionaryEntry: Identifiable, Equatable, Codable, Sendable {
     var isEnabled: Bool
 }
 
-struct CorrectionObservation: Identifiable, Equatable, Codable, Sendable {
-    let id: UUID
-    let spokenForm: String
-    let desiredOutput: String
-    let createdAt: Date
-}
-
-struct DictionarySuggestion: Identifiable, Equatable, Sendable {
-    let spokenForm: String
-    let desiredOutput: String
-    let observationCount: Int
-    var id: String { "\(spokenForm.lowercased())\u{1F}\(desiredOutput.lowercased())" }
-}
-
 struct Snippet: Identifiable, Equatable, Codable, Sendable {
     let id: UUID
     var trigger: String

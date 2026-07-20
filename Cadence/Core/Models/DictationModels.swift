@@ -188,3 +188,13 @@ struct RecoveryItem: Identifiable, Equatable, Codable, Sendable {
     var retryCount: Int
     let reason: RecoveryReason
 }
+
+struct SensitiveValue: Sendable, CustomDebugStringConvertible {
+    private let storage: String
+    init(_ value: String) { storage = value }
+    var debugDescription: String { "<redacted>" }
+
+    func withValue<T: Sendable>(_ body: @Sendable (String) throws -> T) rethrows -> T {
+        try body(storage)
+    }
+}
