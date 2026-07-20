@@ -21,15 +21,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
 
         NotificationCenter.default.addObserver(
-            forName: .cadenceOpenScratchpad, object: nil, queue: .main
-        ) { _ in
-            MainActor.assumeIsolated {
-                NSApplication.shared.activate(ignoringOtherApps: true)
-                NSApplication.shared.windows.first { $0.canBecomeMain && !($0 is NSPanel) }?
-                    .makeKeyAndOrderFront(nil)
-            }
-        }
-        NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.capsule?.restorePosition() }

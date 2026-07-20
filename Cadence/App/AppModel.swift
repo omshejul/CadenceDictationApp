@@ -24,10 +24,6 @@ final class AppModel: ObservableObject {
     }
     @Published var retentionPolicy = AppModel.storedRetentionPolicy
     @Published var historySearch = ""
-    @Published var transformProposal: TransformProposal?
-    @Published var isTransforming = false
-    @Published var transformMessage =
-        "Select text to rewrite, or place the caret to generate."
     @Published var launchAtLogin = LaunchAtLoginService.isEnabled
     @Published var utilityMessage = ""
     @Published var audioDevices = AudioDeviceCatalog.inputDevices()
@@ -47,7 +43,6 @@ final class AppModel: ObservableObject {
     let textInserter: any TextInserting
     let historyCleaner: any CleaningUp
     let coordinator: DictationCoordinator
-    let commandMode: CommandModeCoordinator
     var pollTask: Task<Void, Never>?
     var levelTask: Task<Void, Never>?
     var shortcutMonitor: GlobalShortcutMonitor?
@@ -90,12 +85,6 @@ final class AppModel: ObservableObject {
             inserter: inserter,
             history: history,
             recovery: recovery)
-        commandMode = CommandModeCoordinator(
-            selectionReader: context,
-            contextReader: context,
-            transformer: OpenAITransformService(credentialStore: credential),
-            inserter: inserter)
-
         configureShortcutMonitor()
         observeAudioLevels(audio.levels)
         Task { await refreshAll() }
@@ -204,27 +193,8 @@ final class AppModel: ObservableObject {
             onPushStart: { [weak self] in self?.startDictation() },
             onPushStop: { [weak self] in self?.stopDictation() },
             onHandsFree: { [weak self] in self?.toggleHandsFree() },
-            onCommandMode: { [weak self] in self?.prepareDefaultTransform() },
-            onTransform: { [weak self] id in
-                guard let preset = self?.personalization.transforms.first(where: { $0.id == id }) else {
-                    return
-                }
-                self?.prepareTransform(preset)
-            },
-            onScratchpad: {
-                NotificationCenter.default.post(name: .cadenceOpenScratchpad, object: nil)
-            },
-            pushBinding: pushToTalkBinding,
-            transformBindings: transformBindings)
+            pushBinding: pushToTalkBinding)
         shortcutMonitor?.start()
-    }
-
-    private var transformBindings: [TransformShortcut: UUID] {
-        personalization.transforms.reduce(into: [:]) { result, preset in
-            if preset.isEnabled, let shortcut = preset.shortcut, result[shortcut] == nil {
-                result[shortcut] = preset.id
-            }
-        }
     }
 
     private func beginPolling() {
@@ -295,9 +265,7 @@ final class AppModel: ObservableObject {
 }
 
 extension Notification.Name {
-    static let cadenceOpenScratchpad = Notification.Name("com.omshejul.cadence.open-scratchpad")
     static let cadenceSelectHubSection = Notification.Name("com.omshejul.cadence.select-hub-section")
-    static let cadenceFocusHubSearch = Notification.Name("com.omshejul.cadence.focus-hub-search")
 }
 
 extension DictationState {

@@ -2,7 +2,7 @@ import AppKit
 import ApplicationServices
 import Foundation
 
-actor AccessibilityContextReader: ContextReading, SelectionReading {
+actor AccessibilityContextReader: ContextReading {
     private var contextEnabled: Bool
     private let excludedBundleIDs: Set<String>
     private let financialBundleFragments = ["bank", "finance", "wallet", "1password", "lastpass"]
@@ -61,20 +61,6 @@ actor AccessibilityContextReader: ContextReading, SelectionReading {
             isSecure: secure,
             category: Self.category(for: bundleID)
         )
-    }
-
-    func selectedText(maximumLength: Int = 10_000) async -> SelectionSnapshot? {
-        let focus = await snapshot()
-        guard !focus.isSecure, let selection = focus.selection, selection.length > 0,
-            selection.length <= maximumLength
-        else { return nil }
-        let system = AXUIElementCreateSystemWide()
-        guard let app: AXUIElement = copyAttribute(system, kAXFocusedApplicationAttribute),
-            let element: AXUIElement = copyAttribute(app, kAXFocusedUIElementAttribute),
-            let text: String = copyAttribute(element, kAXSelectedTextAttribute), !text.isEmpty,
-            text.count <= maximumLength
-        else { return nil }
-        return SelectionSnapshot(focus: focus, text: text)
     }
 
     static func category(for bundleID: String?) -> AppCategory {

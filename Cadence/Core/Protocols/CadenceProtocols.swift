@@ -45,11 +45,3 @@ protocol RecoveryPersisting: Sendable {
     func pending(now: Date) async throws -> [RecoveryItem]
     func remove(id: UUID) async throws
 }
-
-protocol SelectionReading: Sendable {
-    func selectedText(maximumLength: Int) async -> SelectionSnapshot?
-}
-
-protocol TextTransforming: Sendable {
-    func transform(_ request: TransformRequest) async throws -> TransformResult
-}

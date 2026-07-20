@@ -11,30 +11,18 @@ final class GlobalShortcutMonitor {
     private let onPushStart: () -> Void
     private let onPushStop: () -> Void
     private let onHandsFree: () -> Void
-    private let onCommandMode: () -> Void
-    private let onTransform: (UUID) -> Void
-    private let onScratchpad: () -> Void
     private let pushBinding: PushToTalkBinding
-    private let transformBindings: [TransformShortcut: UUID]
 
     init(
         onPushStart: @escaping () -> Void,
         onPushStop: @escaping () -> Void,
         onHandsFree: @escaping () -> Void,
-        onCommandMode: @escaping () -> Void,
-        onTransform: @escaping (UUID) -> Void,
-        onScratchpad: @escaping () -> Void,
-        pushBinding: PushToTalkBinding = .function,
-        transformBindings: [TransformShortcut: UUID] = [:]
+        pushBinding: PushToTalkBinding = .function
     ) {
         self.onPushStart = onPushStart
         self.onPushStop = onPushStop
         self.onHandsFree = onHandsFree
-        self.onCommandMode = onCommandMode
-        self.onTransform = onTransform
-        self.onScratchpad = onScratchpad
         self.pushBinding = pushBinding
-        self.transformBindings = transformBindings
     }
 
     func start() {
@@ -97,24 +85,6 @@ final class GlobalShortcutMonitor {
         if event.keyCode == 49, handsFreeModifiersMatch, !event.isARepeat {
             gestureState.handsFreeTriggered()
             onHandsFree()
-        }
-        let commandModifiers: NSEvent.ModifierFlags = [.command, .option, .control]
-        if event.modifierFlags.intersection(commandModifiers) == commandModifiers,
-            let shortcut = TransformShortcut.from(keyCode: event.keyCode),
-            let transformID = transformBindings[shortcut], !event.isARepeat
-        {
-            onTransform(transformID)
-            return
-        }
-        if event.keyCode == 17, event.modifierFlags.intersection(commandModifiers) == commandModifiers,
-            !event.isARepeat
-        {
-            onCommandMode()
-        }
-        if event.keyCode == 1, event.modifierFlags.intersection(commandModifiers) == commandModifiers,
-            !event.isARepeat
-        {
-            onScratchpad()
         }
         if event.keyCode == 53 { onPushStop() }
     }
