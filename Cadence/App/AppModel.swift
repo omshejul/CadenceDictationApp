@@ -100,6 +100,11 @@ final class AppModel: ObservableObject {
             return
         }
         guard dictationState == .idle else { return }
+        guard PermissionCenter.hasAccessibilityAccess else {
+            statusMessage = "Accessibility permission is required to paste into other apps"
+            PermissionCenter.requestAccessibilityPrompt()
+            return
+        }
         statusMessage = "Starting microphone"
         Task {
             beginPolling()
@@ -267,7 +272,13 @@ extension DictationState {
         case .inserting: "Inserting"
         case .noSpeech: "No speech detected"
         case .succeeded(_, let count): "Inserted \(count) words"
-        case .recoverableFailure: "Your words are safe in Recovery"
+        case .recoverableFailure(_, let reason):
+            switch reason {
+            case .accessibilityDenied: "Allow Accessibility access to paste automatically"
+            case .focusChanged: "The target app changed · text copied"
+            case .insertionUnconfirmed: "Could not confirm paste · text copied"
+            default: "Your words are safe in Recovery"
+            }
         case .fatalFailure(_, let error): "\(error.code): \(error.recoverySuggestion)"
         }
     }

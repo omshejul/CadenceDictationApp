@@ -15,7 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 Task {
                     await AccessibilityInsertionSmoke.run(
                         marker: String(arguments[index + 1].prefix(200)),
-                        forcePasteFallback: arguments.contains("--ui-testing-targeted-paste"))
+                        forcePasteFallback: arguments.contains("--ui-testing-system-paste"))
                 }
             }
         #endif

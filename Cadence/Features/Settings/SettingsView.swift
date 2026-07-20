@@ -76,7 +76,7 @@ struct SettingsView: View {
                     LabeledContent(
                         "Accessibility",
                         value: PermissionCenter.hasAccessibilityAccess ? "Allowed" : "Required")
-                    Button("Open Accessibility Settings") { PermissionCenter.requestAccessibilityPrompt() }
+                    Button("Open Accessibility Settings") { PermissionCenter.openAccessibilitySettings() }
                 }
             }
             .formStyle(.grouped)

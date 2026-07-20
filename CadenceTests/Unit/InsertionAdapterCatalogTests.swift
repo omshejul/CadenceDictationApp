@@ -15,10 +15,16 @@ final class InsertionAdapterCatalogTests: XCTestCase {
         XCTAssertTrue(required.isSubset(of: InsertionAdapterCatalog.testedBundleIDs))
         XCTAssertEqual(
             InsertionAdapterCatalog.policy(for: "com.google.Chrome"),
-            InsertionAdapterPolicy(allowsAccessibility: false, allowsPaste: true))
+            InsertionAdapterPolicy(
+                allowsAccessibility: false,
+                allowsPaste: true,
+                pasteVerification: .eventDelivery))
         XCTAssertEqual(
             InsertionAdapterCatalog.policy(for: "com.openai.codex"),
-            InsertionAdapterPolicy(allowsAccessibility: false, allowsPaste: true))
+            InsertionAdapterPolicy(
+                allowsAccessibility: false,
+                allowsPaste: true,
+                pasteVerification: .eventDelivery))
         XCTAssertEqual(
             InsertionAdapterCatalog.policy(for: "unknown.app"),
             .init(

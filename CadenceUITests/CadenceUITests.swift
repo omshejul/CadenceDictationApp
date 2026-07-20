@@ -64,8 +64,8 @@ final class CadenceUITests: XCTestCase {
         }
     }
 
-    func testFR006TargetedPasteFallbackIntoTextEdit() throws {
-        let marker = "cadence-targeted-paste-\(UUID().uuidString)"
+    func testFR006SystemPasteFallbackIntoTextEdit() throws {
+        let marker = "cadence-system-paste-\(UUID().uuidString)"
         let resultURL = URL(fileURLWithPath: "/tmp/CadenceInsertionSmoke.txt")
         try? FileManager.default.removeItem(at: resultURL)
         addTeardownBlock { try? FileManager.default.removeItem(at: resultURL) }
@@ -80,7 +80,7 @@ final class CadenceUITests: XCTestCase {
 
         let app = XCUIApplication()
         app.launchArguments += [
-            "--ui-testing", "--ui-testing-insertion", marker, "--ui-testing-targeted-paste",
+            "--ui-testing", "--ui-testing-insertion", marker, "--ui-testing-system-paste",
         ]
         app.launch()
         textEdit.activate()
@@ -95,7 +95,7 @@ final class CadenceUITests: XCTestCase {
         let waitResult = XCTWaiter.wait(for: [inserted], timeout: 8)
         if waitResult != .completed {
             let detail = (try? String(contentsOf: resultURL, encoding: .utf8)) ?? "no smoke result"
-            XCTFail("Cadence did not deliver targeted paste to TextEdit: \(detail)")
+            XCTFail("Cadence did not deliver system paste to TextEdit: \(detail)")
         }
     }
 

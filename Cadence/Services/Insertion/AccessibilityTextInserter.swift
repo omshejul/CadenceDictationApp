@@ -12,6 +12,7 @@ actor AccessibilityTextInserter: TextInserting {
     private let contextReader: any ContextReading
     private let forcesPasteFallback: Bool
     private let ownProcessID: Int32
+    private let accessibilityTrusted: @Sendable () -> Bool
     private let applicationActivator: @Sendable (Int32) async -> Bool
     private let pasteOverride: (@Sendable (String, Int32?) async -> Bool)?
     private var completedIDs: Set<UUID> = []
@@ -20,6 +21,7 @@ actor AccessibilityTextInserter: TextInserting {
         contextReader: any ContextReading,
         forcesPasteFallback: Bool = false,
         ownProcessID: Int32 = Int32(ProcessInfo.processInfo.processIdentifier),
+        accessibilityTrusted: @escaping @Sendable () -> Bool = { AXIsProcessTrusted() },
         applicationActivator: @escaping @Sendable (Int32) async -> Bool =
             AccessibilityTextInserter.activateApplication,
         pasteOverride: (@Sendable (String, Int32?) async -> Bool)? = nil
@@ -27,6 +29,7 @@ actor AccessibilityTextInserter: TextInserting {
         self.contextReader = contextReader
         self.forcesPasteFallback = forcesPasteFallback
         self.ownProcessID = ownProcessID
+        self.accessibilityTrusted = accessibilityTrusted
         self.applicationActivator = applicationActivator
         self.pasteOverride = pasteOverride
     }
@@ -34,6 +37,10 @@ actor AccessibilityTextInserter: TextInserting {
     func insert(_ request: InsertionRequest) async -> InsertionResult {
         guard !completedIDs.contains(request.insertionID) else {
             return InsertionResult(confirmed: true, strategy: .accessibility, recoveryReason: nil)
+        }
+        guard accessibilityTrusted() else {
+            await copyToClipboard(request.text)
+            return failed(.accessibilityDenied)
         }
         guard !request.originalFocus.isSecure else { return failed(.secureField) }
         let observedFocus = await contextReader.snapshot()
@@ -62,7 +69,10 @@ actor AccessibilityTextInserter: TextInserting {
             }
         }
         if policy.allowsPaste,
-            await paste(request.text, targetProcessID: request.originalFocus.processID)
+            await paste(
+                request.text,
+                targetProcessID: request.originalFocus.processID,
+                verification: policy.pasteVerification)
         {
             completedIDs.insert(request.insertionID)
             return InsertionResult(confirmed: true, strategy: .paste, recoveryReason: nil)
@@ -145,7 +155,11 @@ actor AccessibilityTextInserter: TextInserting {
         return .unconfirmedAfterMutation
     }
 
-    private func paste(_ text: String, targetProcessID: Int32?) async -> Bool {
+    private func paste(
+        _ text: String,
+        targetProcessID: Int32?,
+        verification: PasteVerificationPolicy
+    ) async -> Bool {
         if let pasteOverride { return await pasteOverride(text, targetProcessID) }
 
         if let targetProcessID {
@@ -172,7 +186,7 @@ actor AccessibilityTextInserter: TextInserting {
         }
         guard let source = CGEventSource(stateID: .hidSystemState) else { return false }
         for step in PasteKeyboardChord.steps {
-            guard post(step, source: source, targetProcessID: targetProcessID) else { return false }
+            guard post(step, source: source) else { return false }
             try? await Task.sleep(for: .milliseconds(8))
         }
 
@@ -186,6 +200,9 @@ actor AccessibilityTextInserter: TextInserting {
                 confirmed = true
                 break
             }
+        }
+        if !confirmed, verification == .eventDelivery {
+            confirmed = true
         }
         await MainActor.run {
             let pasteboard = NSPasteboard.general
@@ -203,8 +220,7 @@ actor AccessibilityTextInserter: TextInserting {
 
     private func post(
         _ step: KeyboardChordStep,
-        source: CGEventSource,
-        targetProcessID: Int32?
+        source: CGEventSource
     ) -> Bool {
         guard
             let event = CGEvent(
@@ -212,11 +228,7 @@ actor AccessibilityTextInserter: TextInserting {
                 keyDown: step.isKeyDown)
         else { return false }
         event.flags = step.flags
-        if let targetProcessID {
-            event.postToPid(pid_t(targetProcessID))
-        } else {
-            event.post(tap: .cghidEventTap)
-        }
+        event.post(tap: .cghidEventTap)
         return true
     }
 

@@ -72,6 +72,7 @@ final class AccessibilityInsertionVerificationTests: XCTestCase {
             contextReader: context,
             forcesPasteFallback: true,
             ownProcessID: 7,
+            accessibilityTrusted: { true },
             applicationActivator: { processID in
                 await recorder.recordActivation(processID)
                 return true
@@ -103,6 +104,7 @@ final class AccessibilityInsertionVerificationTests: XCTestCase {
             contextReader: context,
             forcesPasteFallback: true,
             ownProcessID: 7,
+            accessibilityTrusted: { true },
             applicationActivator: { processID in
                 await recorder.recordActivation(processID)
                 return true
@@ -132,6 +134,7 @@ final class AccessibilityInsertionVerificationTests: XCTestCase {
             contextReader: context,
             forcesPasteFallback: true,
             ownProcessID: 7,
+            accessibilityTrusted: { true },
             applicationActivator: { _ in false },
             pasteOverride: { text, processID in
                 await recorder.recordPaste(text: text, processID: processID)
@@ -147,6 +150,30 @@ final class AccessibilityInsertionVerificationTests: XCTestCase {
         XCTAssertEqual(result.strategy, .paste)
         let recorded = await recorder.values()
         XCTAssertEqual(recorded.pastes, ["fallback text|42"])
+    }
+
+    func testMissingAccessibilityFailsBeforeAttemptingPaste() async {
+        let target = focus(processID: 42, bundleID: "com.openai.codex", element: "editor")
+        let recorder = InsertionFocusRecorder()
+        let inserter = AccessibilityTextInserter(
+            contextReader: SequencedInsertionContext([target]),
+            forcesPasteFallback: true,
+            ownProcessID: 7,
+            accessibilityTrusted: { false },
+            pasteOverride: { text, processID in
+                await recorder.recordPaste(text: text, processID: processID)
+                return true
+            })
+
+        let result = await inserter.insert(
+            InsertionRequest(
+                insertionID: UUID(), sessionID: SessionID(), text: "safe text",
+                originalFocus: target, allowsSelectionReplacement: false))
+
+        XCTAssertFalse(result.confirmed)
+        XCTAssertEqual(result.recoveryReason, .accessibilityDenied)
+        let recorded = await recorder.values()
+        XCTAssertTrue(recorded.pastes.isEmpty)
     }
 
     private func focus(

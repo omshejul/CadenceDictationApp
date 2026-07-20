@@ -23,7 +23,7 @@ if [[ "$mode" == ui || "$mode" == insertion ]]; then
   if [[ "$mode" == insertion ]]; then
     args+=(
       -only-testing:CadenceUITests/CadenceUITests/testFR006AccessibilityInsertionIntoTextEdit
-      -only-testing:CadenceUITests/CadenceUITests/testFR006TargetedPasteFallbackIntoTextEdit
+      -only-testing:CadenceUITests/CadenceUITests/testFR006SystemPasteFallbackIntoTextEdit
     )
   else
     args+=(
