@@ -7,7 +7,6 @@ struct SessionID: Hashable, Sendable, Codable {
 
 struct AudioLevel: Equatable, Sendable {
     let rms: Float
-    let peak: Float
 }
 
 struct RecordingMetrics: Equatable, Sendable {

@@ -101,13 +101,11 @@ final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
         let count = Int(buffer.frameLength)
         guard count > 0 else { return }
         var sum: Float = 0
-        var peak: Float = 0
         for index in 0..<count {
-            let value = abs(samples[index])
+            let value = samples[index]
             sum += value * value
-            peak = max(peak, value)
         }
-        levelContinuation.yield(AudioLevel(rms: sqrt(sum / Float(count)), peak: peak))
+        levelContinuation.yield(AudioLevel(rms: sqrt(sum / Float(count))))
     }
 }
 
