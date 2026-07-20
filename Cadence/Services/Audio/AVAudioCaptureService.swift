@@ -3,6 +3,8 @@ import AudioToolbox
 import Foundation
 
 final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
+    static let usesSystemVoiceProcessing = true
+
     let levels: AsyncStream<AudioLevel>
     let chunks: AsyncThrowingStream<AudioChunk, Error>
     private let levelContinuation: AsyncStream<AudioLevel>.Continuation
@@ -14,7 +16,7 @@ final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
     private var activeSessionID: SessionID?
     private var sequence = 0
     private var lastLevelTime = ContinuousClock.now
-    private var enhancer = AdaptivePCMEnhancer()
+    private var tapInstalled = false
 
     init() {
         let level = AsyncStream<AudioLevel>.makeStream(bufferingPolicy: .bufferingNewest(3))
@@ -29,12 +31,35 @@ final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
         let granted = await requestMicrophoneAccess()
         guard granted else { throw CadenceError.microphoneDenied }
         await stop()
-        conversionQueue.sync { enhancer.reset() }
         lock.withLock {
             activeSessionID = sessionID
             sequence = 0
         }
+        do {
+            try configureAndStart(sessionID: sessionID, deviceID: deviceID, voiceProcessing: true)
+        } catch {
+            tearDownGraph()
+            do {
+                try configureAndStart(sessionID: sessionID, deviceID: deviceID, voiceProcessing: false)
+            } catch {
+                tearDownGraph()
+                throw CadenceError.microphoneUnavailable
+            }
+        }
+    }
+
+    func stop() async {
+        tearDownGraph()
+        lock.withLock { activeSessionID = nil }
+    }
+
+    private func configureAndStart(
+        sessionID: SessionID, deviceID: String?, voiceProcessing: Bool
+    ) throws {
         let input = engine.inputNode
+        if input.isVoiceProcessingEnabled != voiceProcessing {
+            try input.setVoiceProcessingEnabled(voiceProcessing)
+        }
         if let deviceID {
             guard var numericID = AudioDeviceID(deviceID), let audioUnit = input.audioUnit,
                 AudioUnitSetProperty(
@@ -47,18 +72,24 @@ final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
             else { throw CadenceError.microphoneUnavailable }
         }
         let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else { throw CadenceError.microphoneUnavailable }
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            throw CadenceError.microphoneUnavailable
+        }
         input.installTap(onBus: 0, bufferSize: 1_200, format: format) { [weak self] buffer, _ in
             self?.enqueue(buffer, sourceFormat: format, sessionID: sessionID)
         }
+        tapInstalled = true
         engine.prepare()
-        do { try engine.start() } catch { throw CadenceError.microphoneUnavailable }
+        try engine.start()
     }
 
-    func stop() async {
+    private func tearDownGraph() {
         if engine.isRunning { engine.stop() }
-        engine.inputNode.removeTap(onBus: 0)
-        lock.withLock { activeSessionID = nil }
+        if tapInstalled {
+            engine.inputNode.removeTap(onBus: 0)
+            tapInstalled = false
+        }
+        engine.reset()
     }
 
     private func requestMicrophoneAccess() async -> Bool {
@@ -85,8 +116,7 @@ final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
 
     private func convert(_ input: AVAudioPCMBuffer, sessionID: SessionID) {
         guard lock.withLock({ activeSessionID == sessionID }) else { return }
-        guard let converted = PCM24kConverter.convert(input) else { return }
-        let data = enhancer.process(converted)
+        guard let data = PCM24kConverter.convert(input) else { return }
         let currentSequence = lock.withLock {
             sequence += 1
             return sequence
