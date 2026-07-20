@@ -5,7 +5,17 @@ extension AppModel {
 
     func deleteHistory(_ id: UUID) {
         Task {
+            for recovery in recoveryItems where recovery.sessionID.rawValue == id {
+                try? await recoveryStore.remove(id: recovery.id)
+            }
             try? await historyStore.delete(id: id)
+            await refreshAll()
+        }
+    }
+
+    func dismissRecovery(_ item: RecoveryItem) {
+        Task {
+            try? await recoveryStore.remove(id: item.id)
             await refreshAll()
         }
     }

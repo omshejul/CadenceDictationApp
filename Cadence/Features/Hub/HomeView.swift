@@ -20,53 +20,39 @@ struct HomeView: View {
     }
 
     private var shortcutCard: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 18) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Start dictating")
-                        .font(.title2.weight(.semibold))
-                    HStack(spacing: 10) {
-                        Text(model.pushToTalkBinding.title)
-                            .font(.system(.body, design: .rounded, weight: .semibold))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
-                            .background(.white, in: RoundedRectangle(cornerRadius: 8))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 8)
-                                    .stroke(CadenceTheme.hairline)
-                            }
-                        Text("Hold, speak, then release to paste")
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                Spacer(minLength: 12)
-
-                VStack(alignment: .trailing, spacing: 9) {
-                    Button(dictationActionTitle, systemImage: dictationIcon) {
-                        model.performDictationAction()
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-
-                    Label(model.statusMessage, systemImage: statusIcon)
-                        .font(.caption)
-                        .foregroundStyle(statusColor)
-                        .lineLimit(1)
-                        .accessibilityLabel("Dictation status: \(model.statusMessage)")
+        HStack(spacing: 18) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Start dictating")
+                    .font(.title2.weight(.semibold))
+                HStack(spacing: 10) {
+                    Text(model.pushToTalkBinding.title)
+                        .font(.system(.body, design: .rounded, weight: .semibold))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(.white, in: RoundedRectangle(cornerRadius: 8))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 8)
+                                .stroke(CadenceTheme.hairline)
+                        }
+                    Text("Hold, speak, then release to paste")
+                        .foregroundStyle(.secondary)
                 }
             }
 
-            if let recovery = model.recoveryItems.first {
-                Divider()
-                HStack(spacing: 8) {
-                    Label("Paste needs attention", systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                    Spacer()
-                    Button("Retry") { model.retryRecovery(recovery) }
-                        .buttonStyle(.link)
+            Spacer(minLength: 12)
+
+            VStack(alignment: .trailing, spacing: 9) {
+                Button(dictationActionTitle, systemImage: dictationIcon) {
+                    model.performDictationAction()
                 }
-                .font(.caption)
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+
+                Label(model.statusMessage, systemImage: statusIcon)
+                    .font(.caption)
+                    .foregroundStyle(statusColor)
+                    .lineLimit(1)
+                    .accessibilityLabel("Dictation status: \(model.statusMessage)")
             }
         }
         .padding(20)
