@@ -165,7 +165,7 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(startCount, 1)
     }
 
-    func testRetriesTransientlyUnavailableInsertionTargetBeforeShowingPreparingState() async {
+    func testRetriesTransientlyUnavailableInsertionTarget() async {
         let target = FocusSnapshot(
             processID: 42, bundleID: "com.openai.codex", elementIdentifier: "composer",
             selection: TextRange(location: 0, length: 0), beforeCursor: "", afterCursor: "",
@@ -187,6 +187,27 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(captured?.bundleID, "com.openai.codex")
         XCTAssertEqual(captured?.elementIdentifier, "composer")
         XCTAssertEqual(attempts, 2)
+    }
+
+    func testRecordingStartsWhileInsertionFocusIsStillBeingCaptured() async {
+        let context = GatedContext()
+        let audioProbe = AudioStartProbe()
+        let coordinator = DictationCoordinator(
+            audio: ProbedAudio(probe: audioProbe),
+            transcriber: FakeTranscriber(finalText: "hello cadence"), cleaner: FakeCleaner(),
+            context: context, inserter: FakeInserter(confirmed: true),
+            history: MemoryHistoryStore(), recovery: MemoryRecoveryStore())
+
+        let startTask = Task { await coordinator.start() }
+        for _ in 0..<50 where !(await audioProbe.didStart) {
+            try? await Task.sleep(for: .milliseconds(2))
+        }
+
+        let didStart = await audioProbe.didStart
+        XCTAssertTrue(didStart, "Audio capture must not wait for context lookup")
+        await context.release()
+        await startTask.value
+        await coordinator.cancel()
     }
 
     private func waitForTerminal(_ coordinator: DictationCoordinator) async -> DictationState {
@@ -236,6 +257,27 @@ private final class EmittingAudio: @unchecked Sendable, AudioCapturing {
     func stop() async {}
 }
 
+private actor AudioStartProbe {
+    private(set) var didStart = false
+    func markStarted() { didStart = true }
+}
+
+private final class ProbedAudio: @unchecked Sendable, AudioCapturing {
+    let levels = AsyncStream<AudioLevel> { $0.finish() }
+    let chunks = AsyncThrowingStream<AudioChunk, Error> { _ in }
+    private let probe: AudioStartProbe
+
+    init(probe: AudioStartProbe) { self.probe = probe }
+
+    func start(sessionID: SessionID, deviceID: String?) async throws {
+        _ = sessionID
+        _ = deviceID
+        await probe.markStarted()
+    }
+
+    func stop() async {}
+}
+
 private actor FakeTranscriber: Transcribing {
     nonisolated let events: AsyncThrowingStream<TranscriptionEvent, Error>
     private let continuation: AsyncThrowingStream<TranscriptionEvent, Error>.Continuation
@@ -279,6 +321,27 @@ private actor SlowContext: ContextReading {
     func snapshot() async -> FocusSnapshot {
         try? await Task.sleep(for: .milliseconds(30))
         return .unavailable
+    }
+}
+
+private actor GatedContext: ContextReading {
+    private var released = false
+    private var continuation: CheckedContinuation<Void, Never>?
+
+    func snapshot() async -> FocusSnapshot {
+        if !released {
+            await withCheckedContinuation { continuation = $0 }
+        }
+        return FocusSnapshot(
+            processID: 42, bundleID: "com.openai.codex", elementIdentifier: "composer",
+            selection: nil, beforeCursor: "", afterCursor: "", isSecure: false,
+            category: .aiPrompting)
+    }
+
+    func release() {
+        released = true
+        continuation?.resume()
+        continuation = nil
     }
 }
 

@@ -62,16 +62,12 @@ actor DictationCoordinator {
         audioChunkCount = 0
         audioByteCount = 0
         completedSessionID = nil
-        let focus = await captureInsertionFocus()
-        guard state == .idle else {
-            isStarting = false
-            return
-        }
-
         let id = SessionID()
         state = .preparing(id)
+        session = ActiveSession(
+            id: id, language: language, cleanupMode: cleanupMode, focus: .unavailable)
         isStarting = false
-        session = ActiveSession(id: id, language: language, cleanupMode: cleanupMode, focus: focus)
+        async let capturedFocus = captureInsertionFocus()
 
         do {
             try await transcriber.startSession(
@@ -84,6 +80,7 @@ actor DictationCoordinator {
                 return
             }
             state = .listening(id, startedAt: clock.now)
+            updateFocus(await capturedFocus, sessionID: id)
         } catch let error as CadenceError {
             await audio.stop()
             await transcriber.cancel()
@@ -93,6 +90,12 @@ actor DictationCoordinator {
             await transcriber.cancel()
             state = .fatalFailure(id, .transcriptionFailed(code: "START"))
         }
+    }
+
+    private func updateFocus(_ focus: FocusSnapshot, sessionID: SessionID) {
+        guard var active = session, active.id == sessionID else { return }
+        active.updateFocus(focus)
+        session = active
     }
 
     private func captureInsertionFocus() async -> FocusSnapshot {
@@ -332,7 +335,7 @@ actor DictationCoordinator {
 
 private struct ActiveSession {
     let id: SessionID
-    let focus: FocusSnapshot
+    private(set) var focus: FocusSnapshot
     let cleanupMode: CleanupMode
     var record: DictationSession
     var stopRequestedAt: Date?
@@ -346,6 +349,12 @@ private struct ActiveSession {
             language: language, appCategory: focus.category, bundleID: focus.bundleID,
             rawText: nil, finalText: nil, insertionStrategy: nil, status: "preparing",
             errorCode: nil, endToInsertMilliseconds: nil)
+    }
+
+    mutating func updateFocus(_ focus: FocusSnapshot) {
+        self.focus = focus
+        record.appCategory = focus.category
+        record.bundleID = focus.bundleID
     }
 
     mutating func complete(
