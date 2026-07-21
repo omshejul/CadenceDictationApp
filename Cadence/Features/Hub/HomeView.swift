@@ -151,11 +151,11 @@ private struct UsageStat: View {
                 .font(.system(size: 28, weight: .medium, design: .rounded))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-                .layoutPriority(1)
             Text(label)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
         }
         .padding(.bottom, 18)
     }
