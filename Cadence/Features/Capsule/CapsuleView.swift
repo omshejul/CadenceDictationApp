@@ -123,7 +123,7 @@ struct CapsuleContent<Leading: View>: View {
         }
         .padding(.horizontal, CapsuleContentLayout.horizontalPadding)
         .padding(.vertical, 7)
-        .frame(minWidth: 52, minHeight: 30)
+        .frame(minWidth: CapsuleContentLayout.minimumPanelWidth, minHeight: 30)
         .fixedSize(horizontal: true, vertical: true)
     }
 }

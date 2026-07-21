@@ -10,7 +10,9 @@ struct SettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SectionHeader(title: "Settings")
+            Text("Settings")
+                .font(.title2.weight(.semibold))
+                .padding(.bottom, 10)
             Form {
                 Section("Dictation") {
                     Picker(

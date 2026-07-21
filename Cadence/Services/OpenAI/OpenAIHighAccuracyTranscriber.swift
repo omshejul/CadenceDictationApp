@@ -9,13 +9,13 @@ struct OpenAIHighAccuracyTranscriber: Sendable {
 
     private let credentialStore: any CredentialStoring
     private let session: URLSession
-    private let endpoint: URL
+    private let endpoint: URL?
     private let costRecorder: any APICostRecording
 
     init(
         credentialStore: any CredentialStoring,
         session: URLSession = .shared,
-        endpoint: URL = URL(string: "https://api.openai.com/v1/audio/transcriptions")!,
+        endpoint: URL? = URL(string: "https://api.openai.com/v1/audio/transcriptions"),
         costRecorder: any APICostRecording = NullAPICostRecorder()
     ) {
         self.credentialStore = credentialStore
@@ -34,6 +34,7 @@ struct OpenAIHighAccuracyTranscriber: Sendable {
         guard !pcm.isEmpty else { return "" }
         let evidence = AudioSignalEvidence.analyze(pcm16: pcm)
         guard evidence.hasAudibleSignal else { return "" }
+        guard let endpoint else { throw CadenceError.providerUnavailable }
 
         let boundary = "CadenceBoundary\(UUID().uuidString)"
         var request = URLRequest(url: endpoint)

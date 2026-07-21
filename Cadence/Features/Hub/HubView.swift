@@ -10,7 +10,12 @@ enum HubSection: String, CaseIterable, Identifiable {
     case settings = "Settings"
 
     var id: Self { self }
-    var shortcut: Int { Self.allCases.firstIndex(of: self)! + 1 }
+    var shortcut: Int {
+        switch self {
+        case .home: 1
+        case .settings: 2
+        }
+    }
 
     var icon: String {
         switch self {
@@ -76,18 +81,5 @@ struct HubView: View {
         case .home: HomeView()
         case .settings: SettingsView()
         }
-    }
-}
-
-struct SectionHeader: View {
-    let title: String
-    var subtitle: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.title2.weight(.semibold))
-            if let subtitle { Text(subtitle).font(.subheadline).foregroundStyle(.secondary) }
-        }
-        .padding(.bottom, 10)
     }
 }

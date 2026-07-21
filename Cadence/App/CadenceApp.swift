@@ -44,7 +44,7 @@ private struct CadenceMenuView: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Button(dictationActionTitle) { model.performDictationAction() }
+        Button(model.dictationState.menuActionTitle) { model.performDictationAction() }
         Button("Paste Last Transcript") {
             if let session = model.history.first { model.pasteAgain(session) }
         }
@@ -61,12 +61,6 @@ private struct CadenceMenuView: View {
         Button("Settings") { openHub(section: .settings) }
         Divider()
         Button("Quit Cadence") { NSApplication.shared.terminate(nil) }
-    }
-
-    private var dictationActionTitle: String {
-        if model.dictationState.isListening { return "Stop Dictation" }
-        if model.dictationState.isActive { return "Cancel Dictation" }
-        return "Start Dictation"
     }
 
     private func openHub(section: HubSection) {
@@ -91,17 +85,19 @@ private struct CadenceCommands: Commands {
             }
         }
         CommandMenu("Dictation") {
-            Button(dictationActionTitle) { model.performDictationAction() }
+            Button(model.dictationState.menuActionTitle) { model.performDictationAction() }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
             Button("Cancel Dictation") { model.cancelDictation() }
                 .keyboardShortcut(.escape, modifiers: [])
                 .disabled(!model.dictationState.isActive)
         }
     }
+}
 
-    private var dictationActionTitle: String {
-        if model.dictationState.isListening { return "Stop Dictation" }
-        if model.dictationState.isActive { return "Cancel Dictation" }
+extension DictationState {
+    fileprivate var menuActionTitle: String {
+        if isListening { return "Stop Dictation" }
+        if isActive { return "Cancel Dictation" }
         return "Start Dictation"
     }
 }
