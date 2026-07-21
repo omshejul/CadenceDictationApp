@@ -23,11 +23,7 @@ struct CapsuleView: View {
                         .frame(width: CapsuleContentLayout.iconWidth)
                 }
             }
-            .background {
-                Capsule()
-                    .fill(.ultraThinMaterial)
-                    .overlay(Capsule().fill(.white.opacity(0.2)))
-            }
+            .modifier(CapsuleGlassEffect())
             .contentShape(Capsule())
             .animation(.smooth(duration: 0.2, extraBounce: 0), value: displayText)
         }
@@ -91,6 +87,19 @@ struct CapsuleView: View {
         }
     }
 
+}
+
+private struct CapsuleGlassEffect: ViewModifier {
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content.glassEffect(
+                .regular,
+                in: Capsule())
+        } else {
+            content.background(.thinMaterial, in: Capsule())
+        }
+    }
 }
 
 struct CapsuleContent<Leading: View>: View {
