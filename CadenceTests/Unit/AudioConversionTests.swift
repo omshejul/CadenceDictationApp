@@ -1,9 +1,23 @@
 import AVFoundation
+import CoreAudio
 import XCTest
 
 @testable import Cadence
 
 final class AudioConversionTests: XCTestCase {
+    func testBluetoothOutputDoesNotEnableFullDuplexVoiceProcessing() {
+        XCTAssertFalse(
+            AVAudioCaptureService.shouldUseVoiceProcessing(
+                outputTransportType: kAudioDeviceTransportTypeBluetooth))
+        XCTAssertFalse(
+            AVAudioCaptureService.shouldUseVoiceProcessing(
+                outputTransportType: kAudioDeviceTransportTypeBluetoothLE))
+        XCTAssertTrue(
+            AVAudioCaptureService.shouldUseVoiceProcessing(
+                outputTransportType: kAudioDeviceTransportTypeBuiltIn))
+        XCTAssertTrue(AVAudioCaptureService.shouldUseVoiceProcessing(outputTransportType: nil))
+    }
+
     func testFR003DownsamplesStereo48kHzWithoutUndersizedOutputBuffer() throws {
         let format = try XCTUnwrap(
             AVAudioFormat(
