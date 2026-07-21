@@ -28,10 +28,6 @@ final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
         levelContinuation = level.continuation
         chunkContinuation = chunk.continuation
         activeInputContinuation = input.continuation
-        if AVCaptureDevice.authorizationStatus(for: .audio) == .authorized {
-            _ = engine.inputNode
-            engine.prepare()
-        }
     }
 
     func start(sessionID: SessionID, deviceID: String?) async throws {
@@ -77,12 +73,8 @@ final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
                 activeInput = AudioDeviceCatalog.inputDevice(id: requestedID)
             }
         }
-        let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else {
-            throw CadenceError.microphoneUnavailable
-        }
-        input.installTap(onBus: 0, bufferSize: 1_200, format: format) { [weak self] buffer, _ in
-            self?.enqueue(buffer, sourceFormat: format, sessionID: sessionID)
+        input.installTap(onBus: 0, bufferSize: 1_200, format: nil) { [weak self] buffer, _ in
+            self?.enqueue(buffer, sourceFormat: buffer.format, sessionID: sessionID)
         }
         tapInstalled = true
         engine.prepare()
