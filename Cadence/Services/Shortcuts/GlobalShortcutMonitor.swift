@@ -10,18 +10,15 @@ final class GlobalShortcutMonitor {
     private var gestureState = PushToTalkGestureState()
     private let onPushStart: () -> Void
     private let onPushStop: () -> Void
-    private let onHandsFree: () -> Void
     private let pushBinding: PushToTalkBinding
 
     init(
         onPushStart: @escaping () -> Void,
         onPushStop: @escaping () -> Void,
-        onHandsFree: @escaping () -> Void,
         pushBinding: PushToTalkBinding = .function
     ) {
         self.onPushStart = onPushStart
         self.onPushStop = onPushStop
-        self.onHandsFree = onHandsFree
         self.pushBinding = pushBinding
     }
 
@@ -74,18 +71,6 @@ final class GlobalShortcutMonitor {
     }
 
     private func key(_ event: NSEvent) {
-        let handsFreeModifiersMatch: Bool
-        switch pushBinding {
-        case .function:
-            handsFreeModifiersMatch = event.modifierFlags.contains(.function)
-        case .controlOption:
-            let required: NSEvent.ModifierFlags = [.control, .option]
-            handsFreeModifiersMatch = event.modifierFlags.intersection(required) == required
-        }
-        if event.keyCode == 49, handsFreeModifiersMatch, !event.isARepeat {
-            gestureState.handsFreeTriggered()
-            onHandsFree()
-        }
         if event.keyCode == 53 { onPushStop() }
     }
 }

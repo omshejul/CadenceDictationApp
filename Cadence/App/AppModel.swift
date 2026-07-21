@@ -11,7 +11,6 @@ final class AppModel: ObservableObject {
     @Published private(set) var audioLevel: Float = 0
     @Published var onboardingComplete: Bool
     @Published var statusMessage = "Ready"
-    @Published var handsFree = false
     @Published var selectedLanguage =
         UserDefaults.standard.string(forKey: "language") ?? AppModel.defaultLanguage
     {
@@ -23,7 +22,6 @@ final class AppModel: ObservableObject {
     }
     @Published var retentionPolicy = AppModel.storedRetentionPolicy
     @Published var historySearch = ""
-    @Published var launchAtLogin = LaunchAtLoginService.isEnabled
     @Published var audioDevices = AudioDeviceCatalog.inputDevices()
     @Published var selectedAudioDeviceID = UserDefaults.standard.string(forKey: "audioDeviceID") {
         didSet { UserDefaults.standard.set(selectedAudioDeviceID, forKey: "audioDeviceID") }
@@ -42,7 +40,6 @@ final class AppModel: ObservableObject {
     var pollTask: Task<Void, Never>?
     var levelTask: Task<Void, Never>?
     var shortcutMonitor: GlobalShortcutMonitor?
-    var handsFreeCapTask: Task<Void, Never>?
     var lastLoggedState: DictationState?
 
     init() {
@@ -63,18 +60,15 @@ final class AppModel: ObservableObject {
         }
         historyStore = history
         recoveryStore = recovery
-        let personalization = PersonalizationStore()
         let context = AccessibilityContextReader()
         contextReader = context
         let inserter = AccessibilityTextInserter(contextReader: context)
         textInserter = inserter
-        let cleaner = PersonalizedCleanup(
-            base: OpenAIResponsesCleaner(credentialStore: credential), store: personalization)
         let audio = AVAudioCaptureService()
         coordinator = DictationCoordinator(
             audio: audio,
             transcriber: OpenAIRealtimeTranscriber(credentialStore: credential),
-            cleaner: cleaner,
+            cleaner: OpenAIResponsesCleaner(credentialStore: credential),
             context: context,
             inserter: inserter,
             history: history,
@@ -87,7 +81,6 @@ final class AppModel: ObservableObject {
     deinit {
         pollTask?.cancel()
         levelTask?.cancel()
-        handsFreeCapTask?.cancel()
     }
 
     func startDictation() {
@@ -124,41 +117,7 @@ final class AppModel: ObservableObject {
     }
 
     func stopDictation() {
-        handsFreeCapTask?.cancel()
-        handsFree = false
         Task { await coordinator.stop() }
-    }
-
-    func toggleHandsFree() {
-        if handsFree {
-            stopDictation()
-            return
-        }
-        handsFree = true
-        startDictation()
-        handsFreeCapTask = Task {
-            for second in 1...HandsFreeSessionPolicy.maximumSecond {
-                try? await Task.sleep(for: .seconds(1))
-                guard !Task.isCancelled, handsFree else { return }
-                guard
-                    HandsFreeSessionPolicy.selectedDeviceIsAvailable(
-                        selectedAudioDeviceID, devices: AudioDeviceCatalog.inputDevices())
-                else {
-                    selectedAudioDeviceID = nil
-                    handsFree = false
-                    statusMessage =
-                        "The selected microphone disconnected. Captured speech is being finished safely."
-                    await coordinator.stop()
-                    return
-                }
-                if second == HandsFreeSessionPolicy.warningSecond {
-                    statusMessage = "Hands-free stops in one minute"
-                }
-            }
-            guard !Task.isCancelled, handsFree else { return }
-            handsFree = false
-            await coordinator.stop()
-        }
     }
 
     func cancelDictation() {
@@ -190,7 +149,6 @@ final class AppModel: ObservableObject {
         shortcutMonitor = GlobalShortcutMonitor(
             onPushStart: { [weak self] in self?.startDictation() },
             onPushStop: { [weak self] in self?.stopDictation() },
-            onHandsFree: { [weak self] in self?.toggleHandsFree() },
             pushBinding: pushToTalkBinding)
         shortcutMonitor?.start()
     }

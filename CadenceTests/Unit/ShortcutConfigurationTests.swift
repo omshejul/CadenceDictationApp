@@ -9,12 +9,10 @@ final class ShortcutConfigurationTests: XCTestCase {
         XCTAssertNil(ShortcutConflictDetector.conflict(for: .controlOption, voiceOverEnabled: false))
     }
 
-    func testFR002HandsFreeChordSuppressesPushToTalkReleaseStop() {
+    func testPushToTalkStartsAndStopsOnce() {
         var state = PushToTalkGestureState()
         XCTAssertEqual(state.flagsChanged(isDown: true), .start)
-        state.handsFreeTriggered()
-        XCTAssertEqual(state.flagsChanged(isDown: false), .none)
-        XCTAssertEqual(state.flagsChanged(isDown: true), .start)
         XCTAssertEqual(state.flagsChanged(isDown: false), .stop)
+        XCTAssertEqual(state.flagsChanged(isDown: false), .none)
     }
 }

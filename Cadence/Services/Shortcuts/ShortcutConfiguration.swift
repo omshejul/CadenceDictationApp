@@ -12,7 +12,6 @@ enum PushToTalkBinding: String, CaseIterable, Codable, Sendable {
         }
     }
 
-    var handsFreeTitle: String { "\(title) + Space" }
 }
 
 enum ShortcutConflictDetector {
@@ -35,23 +34,13 @@ enum PushToTalkGestureAction: Equatable, Sendable {
 
 struct PushToTalkGestureState: Sendable {
     private(set) var isDown = false
-    private var suppressRelease = false
 
     mutating func flagsChanged(isDown: Bool) -> PushToTalkGestureAction {
         guard isDown != self.isDown else { return .none }
         self.isDown = isDown
         if isDown {
-            suppressRelease = false
             return .start
         }
-        if suppressRelease {
-            suppressRelease = false
-            return .none
-        }
         return .stop
-    }
-
-    mutating func handsFreeTriggered() {
-        if isDown { suppressRelease = true }
     }
 }

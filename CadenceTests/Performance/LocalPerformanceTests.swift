@@ -3,23 +3,6 @@ import XCTest
 @testable import Cadence
 
 final class LocalPerformanceTests: XCTestCase {
-    func testFR011TenThousandDictionaryEntriesActivateWithinLocalBudget() {
-        let dictionary = (0..<10_000).map { index in
-            DictionaryEntry(
-                id: UUID(), spokenForm: "private term \(index)", output: "Term\(index)",
-                isEnabled: true)
-        }
-        let snapshot = PersonalizationSnapshot(dictionary: dictionary)
-        let clock = ContinuousClock()
-        let start = clock.now
-
-        let output = PersonalizationEngine.apply(
-            "Please use private term 9999 in this sentence.", snapshot: snapshot)
-
-        XCTAssertEqual(output, "Please use Term9999 in this sentence.")
-        XCTAssertLessThan(start.duration(to: clock.now), .seconds(1))
-    }
-
     func testFR013FTSSearchWithinLocalBudgetAtOneThousandRows() async throws {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("CadencePerformance-\(UUID().uuidString).sqlite3")

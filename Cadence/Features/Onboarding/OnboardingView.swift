@@ -96,9 +96,7 @@ struct OnboardingView: View {
                 ) {
                     ForEach(PushToTalkBinding.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
-                Text(
-                    "Hold \(model.pushToTalkBinding.title) to dictate. Press \(model.pushToTalkBinding.handsFreeTitle) for hands-free."
-                )
+                Text("Hold \(model.pushToTalkBinding.title) to dictate, then release to paste.")
                 if !model.shortcutMessage.isEmpty {
                     Text(model.shortcutMessage).foregroundStyle(.secondary)
                 }

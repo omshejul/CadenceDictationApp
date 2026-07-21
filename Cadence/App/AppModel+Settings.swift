@@ -35,7 +35,7 @@ extension AppModel {
         pushToTalkBinding = binding
         UserDefaults.standard.set(binding.rawValue, forKey: "pushToTalkBinding")
         configureShortcutMonitor()
-        shortcutMessage = "Push-to-talk: \(binding.title). Hands-free: \(binding.handsFreeTitle)."
+        shortcutMessage = "Push-to-talk: \(binding.title)."
     }
 
     func refreshAudioDevices() {
@@ -45,12 +45,4 @@ extension AppModel {
         }
     }
 
-    func setLaunchAtLogin(_ enabled: Bool) {
-        do {
-            try LaunchAtLoginService.setEnabled(enabled)
-            launchAtLogin = LaunchAtLoginService.isEnabled
-        } catch {
-            launchAtLogin = LaunchAtLoginService.isEnabled
-        }
-    }
 }

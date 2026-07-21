@@ -52,11 +52,6 @@ struct SettingsView: View {
                 }
 
                 Section("App") {
-                    Toggle(
-                        "Launch at login",
-                        isOn: Binding(
-                            get: { model.launchAtLogin },
-                            set: { model.setLaunchAtLogin($0) }))
                     Picker(
                         "History",
                         selection: Binding(
