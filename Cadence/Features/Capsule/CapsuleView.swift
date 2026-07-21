@@ -26,7 +26,9 @@ struct CapsuleView: View {
             .background(CadenceTheme.capsuleSurface, in: Capsule())
             .overlay(Capsule().strokeBorder(color.opacity(0.35)))
             .contentShape(Capsule())
+            .animation(.smooth(duration: 0.2, extraBounce: 0), value: displayText)
         }
+        .frame(maxWidth: .infinity)
         .background {
             GeometryReader { geometry in
                 Color.clear.preference(key: CapsuleSizeKey.self, value: geometry.size)
@@ -104,6 +106,7 @@ struct CapsuleContent<Leading: View>: View {
                 .font(.system(size: 12, weight: .medium))
                 .lineLimit(nil)
                 .multilineTextAlignment(.leading)
+                .contentTransition(.opacity)
         }
         .padding(.horizontal, CapsuleContentLayout.horizontalPadding)
         .padding(.vertical, 7)
