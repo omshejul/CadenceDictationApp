@@ -20,7 +20,12 @@ struct SettingsView: View {
                     ) {
                         ForEach(PushToTalkBinding.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
-                    LabeledContent("Microphone", value: "macOS system input")
+                    Picker("Microphone", selection: $model.selectedAudioDeviceID) {
+                        Text(automaticMicrophoneLabel).tag(String?.none)
+                        ForEach(model.audioDevices.filter { !$0.isBuiltIn }) { device in
+                            Text(device.name).tag(Optional(device.id))
+                        }
+                    }
                     Picker("Language", selection: $model.selectedLanguage) {
                         Text("Auto-detect").tag("auto")
                         Text("English").tag("en")
@@ -77,6 +82,11 @@ struct SettingsView: View {
         } message: {
             Text("Existing transcript content outside the new retention window will be deleted.")
         }
+    }
+
+    private var automaticMicrophoneLabel: String {
+        let builtIn = model.audioDevices.first(where: \.isBuiltIn)?.name ?? "System Default"
+        return "\(builtIn) (Recommended)"
     }
 
     private func requestRetention(_ value: RetentionPolicy) {

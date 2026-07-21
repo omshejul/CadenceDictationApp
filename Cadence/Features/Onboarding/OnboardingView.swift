@@ -54,7 +54,7 @@ struct OnboardingView: View {
                 PermissionRow(title: "Microphone", granted: PermissionCenter.hasMicrophoneAccess) {
                     Task { _ = await PermissionCenter.requestMicrophone() }
                 }
-                Text("Cadence uses the current macOS system input.")
+                Text("Cadence uses the built-in microphone unless you choose another in Settings.")
                     .foregroundStyle(.secondary)
             }
         case 2:
