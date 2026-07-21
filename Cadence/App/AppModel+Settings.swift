@@ -1,6 +1,11 @@
 import Foundation
 
 extension AppModel {
+    var automaticMicrophoneLabel: String {
+        let builtIn = audioDevices.first(where: \.isBuiltIn)?.name ?? "System Default"
+        return "\(builtIn) (Recommended)"
+    }
+
     func validateAndSaveKey(_ rawKey: String) async throws {
         let key = rawKey.trimmed
         guard !key.isEmpty, let endpoint = URL(string: "https://api.openai.com/v1/models") else {

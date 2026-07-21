@@ -45,6 +45,13 @@ private struct CadenceMenuView: View {
             if let session = model.history.first { model.pasteAgain(session) }
         }
         .disabled(model.history.first?.finalText == nil)
+        Picker("Microphone", selection: $model.selectedAudioDeviceID) {
+            Text(model.automaticMicrophoneLabel).tag(String?.none)
+            ForEach(model.audioDevices.filter { !$0.isBuiltIn }) { device in
+                Text(device.name).tag(Optional(device.id))
+            }
+        }
+        .disabled(model.dictationState.isActive)
         Divider()
         Button("Open Cadence") { openHub(section: .home) }
         Button("Settings") { openHub(section: .settings) }
