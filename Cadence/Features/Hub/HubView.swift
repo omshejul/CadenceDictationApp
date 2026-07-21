@@ -1,5 +1,10 @@
 import SwiftUI
 
+@MainActor
+final class HubNavigation: ObservableObject {
+    @Published var section = HubSection.home
+}
+
 enum HubSection: String, CaseIterable, Identifiable {
     case home = "Dictate"
     case settings = "Settings"
@@ -16,7 +21,7 @@ enum HubSection: String, CaseIterable, Identifiable {
 }
 
 struct HubView: View {
-    @State private var section = HubSection.home
+    @EnvironmentObject private var navigation: HubNavigation
 
     var body: some View {
         VStack(spacing: 0) {
@@ -27,16 +32,12 @@ struct HubView: View {
                 .padding(24)
         }
         .background(CadenceTheme.windowSurface.ignoresSafeArea())
-        .onReceive(NotificationCenter.default.publisher(for: .cadenceSelectHubSection)) { note in
-            guard let name = note.object as? String, let value = HubSection(rawValue: name) else { return }
-            section = value
-        }
     }
 
     private var topBar: some View {
         HStack(spacing: 8) {
             Button {
-                section = .home
+                navigation.section = .home
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "waveform")
@@ -53,12 +54,12 @@ struct HubView: View {
 
             ForEach([HubSection.settings]) { item in
                 Button {
-                    section = item
+                    navigation.section = item
                 } label: {
                     Image(systemName: item.icon)
                         .frame(width: 30, height: 30)
                         .background(
-                            section == item ? CadenceTheme.controlSurface : Color.clear,
+                            navigation.section == item ? CadenceTheme.controlSurface : Color.clear,
                             in: RoundedRectangle(cornerRadius: 8))
                 }
                 .buttonStyle(.plain)
@@ -71,7 +72,7 @@ struct HubView: View {
     }
 
     @ViewBuilder private var content: some View {
-        switch section {
+        switch navigation.section {
         case .home: HomeView()
         case .settings: SettingsView()
         }

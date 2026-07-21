@@ -4,6 +4,7 @@ import SwiftUI
 struct CadenceApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var model = AppModel()
+    @StateObject private var hubNavigation = HubNavigation()
 
     var body: some Scene {
         Window("Cadence", id: "hub") {
@@ -11,6 +12,7 @@ struct CadenceApp: App {
                 if model.onboardingComplete { HubView() } else { OnboardingView() }
             }
             .environmentObject(model)
+            .environmentObject(hubNavigation)
             .frame(minWidth: CadenceTheme.hubMinimum.width, minHeight: CadenceTheme.hubMinimum.height)
             .tint(CadenceTheme.accent)
             .preferredColorScheme(.light)
@@ -18,11 +20,12 @@ struct CadenceApp: App {
         }
         .defaultSize(width: 980, height: 650)
         .windowStyle(.hiddenTitleBar)
-        .commands { CadenceCommands(model: model) }
+        .commands { CadenceCommands(model: model, hubNavigation: hubNavigation) }
 
         MenuBarExtra("Cadence", image: "CadenceMenuBarIcon") {
             CadenceMenuView()
                 .environmentObject(model)
+                .environmentObject(hubNavigation)
         }
         .menuBarExtraStyle(.menu)
 
@@ -37,6 +40,7 @@ struct CadenceApp: App {
 
 private struct CadenceMenuView: View {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var hubNavigation: HubNavigation
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -66,24 +70,21 @@ private struct CadenceMenuView: View {
     }
 
     private func openHub(section: HubSection) {
+        hubNavigation.section = section
         openWindow(id: "hub")
         NSApplication.shared.activate(ignoringOtherApps: true)
-        DispatchQueue.main.async {
-            NotificationCenter.default.post(
-                name: .cadenceSelectHubSection, object: section.rawValue)
-        }
     }
 }
 
 private struct CadenceCommands: Commands {
     @ObservedObject var model: AppModel
+    @ObservedObject var hubNavigation: HubNavigation
 
     var body: some Commands {
         CommandMenu("Navigate") {
             ForEach(HubSection.allCases) { section in
                 Button(section.rawValue) {
-                    NotificationCenter.default.post(
-                        name: .cadenceSelectHubSection, object: section.rawValue)
+                    hubNavigation.section = section
                 }
                 .keyboardShortcut(
                     KeyEquivalent(Character(String(section.shortcut))), modifiers: .command)

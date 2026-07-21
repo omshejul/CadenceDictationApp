@@ -252,10 +252,6 @@ final class AppModel: ObservableObject {
     }
 }
 
-extension Notification.Name {
-    static let cadenceSelectHubSection = Notification.Name("com.omshejul.cadence.select-hub-section")
-}
-
 extension DictationState {
     var statusText: String {
         switch self {
