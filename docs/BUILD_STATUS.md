@@ -1,6 +1,6 @@
 # Cadence build status
 
-Last updated: 2026-07-21
+Last updated: 2026-07-22
 
 ## Current milestone
 
@@ -24,13 +24,13 @@ Cadence is a native Swift 6 macOS 14.4+ menu-bar application with a working capt
 ## Verification completed
 
 - `make lint`: passes, including swift-format and secret checks.
-- `make test-fast`: 57 deterministic unit, integration and protocol-contract tests pass with two intentionally gated live-microphone checks skipped and no failures. Coverage includes state transitions, out-of-order provider events, Realtime preview and authoritative-final model placement, reconnect schedule, retry timing, semantic fallback, Bluetooth-safe capture routing, generated 48 kHz stereo → 24 kHz mono conversion, Accessibility insertion, insertion adapters, shortcut state, capsule placement, SQLite migration/FTS/retention/encryption, diagnostics, history usage, and the complete fake pipeline.
+- `make test-fast`: 71 deterministic unit, integration and protocol-contract tests pass with two intentionally gated live-microphone checks skipped and no failures. Coverage includes state transitions, out-of-order provider events, Realtime preview and authoritative-final model placement, reconnect schedule, retry timing, semantic fallback, Bluetooth-safe capture routing, generated 48 kHz stereo → 24 kHz mono conversion, Accessibility insertion, insertion adapters, shortcut state, capsule placement, SQLite migration/FTS/retention/encryption, diagnostics, history usage, and the complete fake pipeline.
 - `make test-live`: the authorized Cadence test host captures the real selected microphone and produces 24 kHz mono PCM; OpenAI Responses returns HTTP 200 from `gpt-5.6-terra`; OpenAI Realtime accepts synthetic 24 kHz PCM and returns a completed `gpt-realtime-whisper` preview; the Audio API returns the authoritative `gpt-4o-transcribe` final.
 - `make build`: passes with Swift 6 strict concurrency and warnings as errors.
-- `make package`: builds Release, verifies both arm64 and x86_64 slices, and creates `build/Cadence-local.zip`.
+- `make package`: builds and Developer ID-signs Release, verifies both arm64 and x86_64 slices, and creates `build/Cadence-0.1.0.dmg`.
 - Local performance tests retain the FTS history and capsule-placement budgets; release packaging performance remains to be remeasured after simplification.
 - Manual launched-app smoke: the Hub and floating capsule render from the local build.
-- `make test-ui`: passes with the installed Apple Development identity and its certificate OU as the real Team ID. The signed runner launches Cadence, loads its accessibility hierarchy, navigates from Home to History through the sidebar, and verifies the labeled search field. The separately gated live TextEdit insertion case is not selected in this permission-independent lane.
+- `make test-ui`: all three permission-independent tests pass with the installed Apple Development identity and its certificate OU as the real Team ID. The signed runner launches Cadence, loads its accessibility hierarchy, verifies the menu-bar lifecycle, and navigates between Home and Settings with Command-1/Command-2. The separately gated live TextEdit insertion cases are not selected in this lane.
 - `make test-insertion`: passes. The Debug-only, content-free live gate focuses a real TextEdit document, invokes Cadence's production `AccessibilityContextReader` and `AccessibilityTextInserter`, inserts a unique marker, and confirms the exact post-write value through Accessibility. Production direct insertion now distinguishes unavailable, confirmed, and unconfirmed-after-mutation outcomes so an ambiguous write cannot trigger a duplicate paste fallback.
 
 ## Remaining gates
