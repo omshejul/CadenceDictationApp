@@ -17,6 +17,7 @@ struct CapsuleView: View {
             CapsuleContent(text: displayText) {
                 if model.dictationState.isListening {
                     LiveWaveform(level: model.audioLevel)
+                        .foregroundStyle(CadenceTheme.accent)
                 } else {
                     Image(systemName: icon)
                         .foregroundStyle(color)
@@ -84,7 +85,7 @@ struct CapsuleView: View {
         case .recoverableFailure: .orange
         case .fatalFailure: .red
         case .succeeded: .green
-        default: .primary
+        default: CadenceTheme.accent
         }
     }
 
