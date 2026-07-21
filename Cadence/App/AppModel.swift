@@ -7,6 +7,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var history: [DictationSession] = []
     @Published private(set) var recoveryItems: [RecoveryItem] = []
     @Published private(set) var recordingLog = RecordingLogStore.load()
+    @Published private(set) var apiCostSummary = APICostSummary.zero
     @Published private(set) var partialTranscript = ""
     @Published private(set) var audioLevel: Float = 0
     @Published private(set) var activeMicrophoneName: String?
@@ -37,6 +38,7 @@ final class AppModel: ObservableObject {
     let recoveryStore: any RecoveryPersisting
     let contextReader: AccessibilityContextReader
     let textInserter: any TextInserting
+    let apiCostLedger: any APICostRecording
     let coordinator: DictationCoordinator
     var pollTask: Task<Void, Never>?
     var levelTask: Task<Void, Never>?
@@ -51,7 +53,9 @@ final class AppModel: ObservableObject {
             || UserDefaults.standard.bool(forKey: "onboardingComplete")
 
         let credential = KeychainCredentialStore()
+        let costs = APICostLedger()
         credentialStore = credential
+        apiCostLedger = costs
         let history: any HistoryPersisting
         let recovery: any RecoveryPersisting
         if let sqlite = try? SQLiteHistoryStore(retentionPolicy: Self.storedRetentionPolicy) {
@@ -70,8 +74,10 @@ final class AppModel: ObservableObject {
         let audio = AVAudioCaptureService()
         coordinator = DictationCoordinator(
             audio: audio,
-            transcriber: OpenAIRealtimeTranscriber(credentialStore: credential),
-            cleaner: OpenAIResponsesCleaner(credentialStore: credential),
+            transcriber: OpenAIRealtimeTranscriber(
+                credentialStore: credential, costRecorder: costs),
+            cleaner: OpenAIResponsesCleaner(
+                credentialStore: credential, costRecorder: costs),
             context: context,
             inserter: inserter,
             history: history,
@@ -157,6 +163,7 @@ final class AppModel: ObservableObject {
     func refreshAll() async {
         history = (try? await historyStore.search(HistoryQuery(text: historySearch, limit: 250))) ?? []
         recoveryItems = (try? await recoveryStore.pending(now: Date())) ?? []
+        apiCostSummary = await apiCostLedger.summary()
     }
 
     func configureShortcutMonitor() {

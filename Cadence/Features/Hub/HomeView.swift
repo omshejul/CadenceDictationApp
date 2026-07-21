@@ -3,7 +3,11 @@ import SwiftUI
 struct HomeView: View {
     @EnvironmentObject private var model: AppModel
 
-    private var usage: UsageSummary { UsageSummary(sessions: model.history) }
+    private var usage: UsageSummary {
+        UsageSummary(
+            sessions: model.history,
+            apiCostPicodollars: model.apiCostSummary.totalPicodollars)
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 20) {
@@ -95,8 +99,12 @@ struct UsageSummary: Equatable {
     let totalWords: Int
     let averageWordsPerMinute: Int
     let activeDays: Int
+    let apiCostUSD: String
 
-    init(sessions: [DictationSession], calendar: Calendar = .current) {
+    init(
+        sessions: [DictationSession], calendar: Calendar = .current,
+        apiCostPicodollars: Int64 = 0
+    ) {
         let spokenSessions = sessions.filter { $0.wordCount > 0 }
         totalWords = spokenSessions.reduce(0) { $0 + $1.wordCount }
         let duration = spokenSessions.reduce(0) { $0 + max($1.durationSeconds, 0) }
@@ -105,6 +113,10 @@ struct UsageSummary: Equatable {
             ? Int((Double(totalWords) * 60 / duration).rounded())
             : 0
         activeDays = Set(spokenSessions.map { calendar.startOfDay(for: $0.createdAt) }).count
+        apiCostUSD =
+            APICostSummary(
+                totalPicodollars: apiCostPicodollars, callCount: 0
+            ).formattedUSD
     }
 }
 
@@ -120,6 +132,7 @@ private struct UsageCard: View {
             UsageStat(value: summary.totalWords.formatted(), label: "total words")
             UsageStat(value: summary.averageWordsPerMinute.formatted(), label: "wpm")
             UsageStat(value: summary.activeDays.formatted(), label: summary.activeDays == 1 ? "day" : "days")
+            UsageStat(value: summary.apiCostUSD, label: "API cost")
         }
         .padding(20)
         .background(CadenceTheme.controlSurface, in: RoundedRectangle(cornerRadius: 16))
