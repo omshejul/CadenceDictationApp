@@ -149,9 +149,13 @@ private struct UsageStat: View {
         HStack(alignment: .firstTextBaseline, spacing: 7) {
             Text(value)
                 .font(.system(size: 28, weight: .medium, design: .rounded))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .layoutPriority(1)
             Text(label)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
         }
         .padding(.bottom, 18)
     }
