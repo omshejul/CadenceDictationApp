@@ -1,23 +1,26 @@
 @preconcurrency import AVFoundation
+import AudioToolbox
 import Foundation
 
-final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
+final class AVAudioCaptureService: NSObject, @unchecked Sendable, AudioCapturing,
+    AVCaptureAudioDataOutputSampleBufferDelegate
+{
     let levels: AsyncStream<AudioLevel>
     let chunks: AsyncThrowingStream<AudioChunk, Error>
     let activeInputs: AsyncStream<AudioInputDevice>
     private let levelContinuation: AsyncStream<AudioLevel>.Continuation
     private let chunkContinuation: AsyncThrowingStream<AudioChunk, Error>.Continuation
     private let activeInputContinuation: AsyncStream<AudioInputDevice>.Continuation
-    private let engine = AVAudioEngine()
-    private let conversionQueue = DispatchQueue(
-        label: "com.omshejul.cadence.audio-conversion", qos: .userInteractive)
+    private let captureQueue = DispatchQueue(
+        label: "com.omshejul.cadence.audio-capture", qos: .userInteractive)
     private let lock = NSLock()
+    private var captureSession: AVCaptureSession?
+    private var audioOutput: AVCaptureAudioDataOutput?
     private var activeSessionID: SessionID?
     private var sequence = 0
     private var lastLevelTime = ContinuousClock.now
-    private var tapInstalled = false
 
-    init() {
+    override init() {
         let level = AsyncStream<AudioLevel>.makeStream(bufferingPolicy: .bufferingNewest(3))
         let chunk = AsyncThrowingStream<AudioChunk, Error>.makeStream(bufferingPolicy: .bufferingNewest(40))
         let input = AsyncStream<AudioInputDevice>.makeStream(bufferingPolicy: .bufferingNewest(1))
@@ -27,56 +30,86 @@ final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
         levelContinuation = level.continuation
         chunkContinuation = chunk.continuation
         activeInputContinuation = input.continuation
+        super.init()
     }
 
     func start(sessionID: SessionID, deviceID: String?) async throws {
-        let granted = await requestMicrophoneAccess()
-        guard granted else { throw CadenceError.microphoneDenied }
-        if lock.withLock({ activeSessionID != nil }) { await stop() }
-        lock.withLock {
-            activeSessionID = sessionID
-            sequence = 0
-        }
-        do {
-            try configureAndStart(sessionID: sessionID)
-        } catch {
-            tearDownGraph(reset: true)
-            throw CadenceError.microphoneUnavailable
+        guard await requestMicrophoneAccess() else { throw CadenceError.microphoneDenied }
+        await stop()
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            captureQueue.async { [weak self] in
+                guard let self else {
+                    continuation.resume(throwing: CadenceError.microphoneUnavailable)
+                    return
+                }
+                do {
+                    try self.configureAndStart(sessionID: sessionID, deviceID: deviceID)
+                    continuation.resume()
+                } catch {
+                    self.tearDownCapture()
+                    continuation.resume(throwing: CadenceError.microphoneUnavailable)
+                }
+            }
         }
     }
 
     func stop() async {
-        tearDownGraph(reset: false)
         lock.withLock { activeSessionID = nil }
-    }
-
-    private func configureAndStart(sessionID: SessionID) throws {
-        let input = engine.inputNode
-        let activeInput = AudioDeviceCatalog.defaultInputDevice()
-        if input.isVoiceProcessingEnabled {
-            try input.setVoiceProcessingEnabled(false)
-        }
-        input.installTap(onBus: 0, bufferSize: 1_200, format: nil) { [weak self] buffer, _ in
-            self?.enqueue(buffer, sourceFormat: buffer.format, sessionID: sessionID)
-        }
-        tapInstalled = true
-        engine.prepare()
-        try engine.start()
-        if let activeInput {
-            activeInputContinuation.yield(activeInput)
+        await withCheckedContinuation { continuation in
+            captureQueue.async { [weak self] in
+                self?.tearDownCapture()
+                continuation.resume()
+            }
         }
     }
 
-    private func tearDownGraph(reset: Bool) {
-        if engine.isRunning { engine.stop() }
-        if tapInstalled {
-            engine.inputNode.removeTap(onBus: 0)
-            tapInstalled = false
+    private func configureAndStart(sessionID: SessionID, deviceID: String?) throws {
+        guard let device = AudioDeviceCatalog.captureDevice(selectedID: deviceID) else {
+            throw CadenceError.microphoneUnavailable
         }
-        if engine.inputNode.isVoiceProcessingEnabled {
-            try? engine.inputNode.setVoiceProcessingEnabled(false)
+        let input = try AVCaptureDeviceInput(device: device)
+        let output = AVCaptureAudioDataOutput()
+        output.audioSettings = [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVSampleRateKey: 24_000,
+            AVNumberOfChannelsKey: 1,
+            AVLinearPCMBitDepthKey: 16,
+            AVLinearPCMIsFloatKey: false,
+            AVLinearPCMIsBigEndianKey: false,
+            AVLinearPCMIsNonInterleaved: false,
+        ]
+        output.setSampleBufferDelegate(self, queue: captureQueue)
+
+        let session = AVCaptureSession()
+        session.beginConfiguration()
+        guard session.canAddInput(input), session.canAddOutput(output) else {
+            session.commitConfiguration()
+            throw CadenceError.microphoneUnavailable
         }
-        if reset { engine.reset() } else { engine.prepare() }
+        session.addInput(input)
+        session.addOutput(output)
+        session.commitConfiguration()
+
+        lock.withLock {
+            activeSessionID = sessionID
+            sequence = 0
+        }
+        captureSession = session
+        audioOutput = output
+        session.startRunning()
+        guard session.isRunning else { throw CadenceError.microphoneUnavailable }
+        activeInputContinuation.yield(
+            AudioInputDevice(
+                id: device.uniqueID,
+                name: device.localizedName,
+                isBuiltIn: device.transportType == kAudioDeviceTransportTypeBuiltIn))
+    }
+
+    private func tearDownCapture() {
+        audioOutput?.setSampleBufferDelegate(nil, queue: nil)
+        if captureSession?.isRunning == true { captureSession?.stopRunning() }
+        audioOutput = nil
+        captureSession = nil
     }
 
     private func requestMicrophoneAccess() async -> Bool {
@@ -87,104 +120,48 @@ final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
         }
     }
 
-    private func enqueue(_ buffer: AVAudioPCMBuffer, sourceFormat: AVAudioFormat, sessionID: SessionID) {
-        guard let clone = AVAudioPCMBuffer(pcmFormat: sourceFormat, frameCapacity: buffer.frameLength) else {
-            return
+    func captureOutput(
+        _: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from _: AVCaptureConnection
+    ) {
+        guard let sessionID = lock.withLock({ activeSessionID }),
+            let blockBuffer = CMSampleBufferGetDataBuffer(sampleBuffer)
+        else { return }
+        let byteCount = CMBlockBufferGetDataLength(blockBuffer)
+        guard byteCount > 0 else { return }
+        var data = Data(count: byteCount)
+        let status = data.withUnsafeMutableBytes { bytes in
+            guard let destination = bytes.baseAddress else { return kCMBlockBufferBadCustomBlockSourceErr }
+            return CMBlockBufferCopyDataBytes(
+                blockBuffer, atOffset: 0, dataLength: byteCount, destination: destination)
         }
-        clone.frameLength = buffer.frameLength
-        if let source = buffer.floatChannelData, let destination = clone.floatChannelData {
-            for channel in 0..<Int(sourceFormat.channelCount) {
-                destination[channel].update(from: source[channel], count: Int(buffer.frameLength))
-            }
-        }
-        let box = AudioBufferBox(clone)
-        conversionQueue.async { [weak self] in self?.convert(box.buffer, sessionID: sessionID) }
-    }
+        guard status == kCMBlockBufferNoErr else { return }
 
-    private func convert(_ input: AVAudioPCMBuffer, sessionID: SessionID) {
-        guard lock.withLock({ activeSessionID == sessionID }) else { return }
-        guard let data = PCM24kConverter.convert(input) else { return }
         let currentSequence = lock.withLock {
+            guard activeSessionID == sessionID else { return nil as Int? }
             sequence += 1
             return sequence
         }
-        chunkContinuation.yield(AudioChunk(sessionID: sessionID, sequence: currentSequence, pcm16: data))
-        publishLevel(input)
+        guard let currentSequence else { return }
+        chunkContinuation.yield(
+            AudioChunk(sessionID: sessionID, sequence: currentSequence, pcm16: data))
+        publishLevel(data)
     }
 
-    private func publishLevel(_ buffer: AVAudioPCMBuffer) {
+    private func publishLevel(_ pcm16: Data) {
         let now = ContinuousClock.now
-        guard now - lastLevelTime >= .milliseconds(33), let samples = buffer.floatChannelData?[0] else {
-            return
-        }
+        guard now - lastLevelTime >= .milliseconds(33) else { return }
         lastLevelTime = now
-        let count = Int(buffer.frameLength)
-        guard count > 0 else { return }
-        var sum: Float = 0
-        for index in 0..<count {
-            let value = samples[index]
-            sum += value * value
-        }
-        levelContinuation.yield(AudioLevel(rms: sqrt(sum / Float(count))))
-    }
-}
-
-enum PCM24kConverter {
-    static func convert(_ input: AVAudioPCMBuffer) -> Data? {
-        guard
-            let target = AVAudioFormat(
-                commonFormat: .pcmFormatInt16,
-                sampleRate: 24_000,
-                channels: 1,
-                interleaved: true
-            ), let converter = AVAudioConverter(from: input.format, to: target)
-        else { return nil }
-        let ratio = 24_000 / input.format.sampleRate
-        let convertedFrames = AVAudioFrameCount(ceil(Double(input.frameLength) * ratio))
-        guard let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: max(convertedFrames, 1))
-        else {
-            return nil
-        }
-        converter.primeMethod = .none
-        let inputBox = AudioConverterInputBox(input)
-        var conversionError: NSError?
-        let status = converter.convert(to: output, error: &conversionError) { _, inputStatus in
-            inputBox.next(status: inputStatus)
-        }
-        guard conversionError == nil, status != .error else { return nil }
-        guard output.frameLength > 0,
-            let audioBuffer = output.audioBufferList.pointee.mBuffers.mData
-        else { return nil }
-        let byteCount = Int(output.frameLength) * MemoryLayout<Int16>.size
-        return Data(bytes: audioBuffer, count: byteCount)
-    }
-}
-
-private final class AudioConverterInputBox: @unchecked Sendable {
-    private let buffer: AVAudioPCMBuffer
-    private let lock = NSLock()
-    private var wasSupplied = false
-
-    init(_ buffer: AVAudioPCMBuffer) {
-        self.buffer = buffer
-    }
-
-    func next(status: UnsafeMutablePointer<AVAudioConverterInputStatus>) -> AVAudioBuffer? {
-        lock.withLock {
-            guard !wasSupplied else {
-                status.pointee = .endOfStream
-                return nil
+        let sampleCount = pcm16.count / MemoryLayout<Int16>.size
+        guard sampleCount > 0 else { return }
+        let sum = pcm16.withUnsafeBytes { bytes -> Float in
+            let samples = bytes.bindMemory(to: Int16.self)
+            return samples.reduce(into: Float.zero) { total, sample in
+                let value = Float(Int16(littleEndian: sample)) / Float(Int16.max)
+                total += value * value
             }
-            wasSupplied = true
-            status.pointee = .haveData
-            return buffer
         }
+        levelContinuation.yield(AudioLevel(rms: sqrt(sum / Float(sampleCount))))
     }
-}
-
-private final class AudioBufferBox: @unchecked Sendable {
-    let buffer: AVAudioPCMBuffer
-    init(_ buffer: AVAudioPCMBuffer) { self.buffer = buffer }
 }
 
 extension NSLock {

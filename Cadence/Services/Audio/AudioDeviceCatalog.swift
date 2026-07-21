@@ -1,73 +1,53 @@
+@preconcurrency import AVFoundation
 import CoreAudio
 import Foundation
 
 struct AudioInputDevice: Identifiable, Equatable, Sendable {
     let id: String
     let name: String
+    let isBuiltIn: Bool
 }
 
 enum AudioDeviceCatalog {
     static func inputDevices() -> [AudioInputDevice] {
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwarePropertyDevices,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain)
-        var size: UInt32 = 0
-        guard
-            AudioObjectGetPropertyDataSize(
-                AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size) == noErr
-        else { return [] }
-        var ids = [AudioDeviceID](
-            repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
-        guard
-            AudioObjectGetPropertyData(
-                AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &ids) == noErr
-        else { return [] }
-        return ids.compactMap { id in
-            guard hasInputStreams(id), let name = deviceName(id) else { return nil }
-            return AudioInputDevice(id: String(id), name: name)
+        captureDevices().map(device(from:)).sorted {
+            if $0.isBuiltIn != $1.isBuiltIn { return $0.isBuiltIn }
+            return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
         }
-        .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
-    static func inputDevice(id: AudioDeviceID) -> AudioInputDevice? {
-        guard hasInputStreams(id), let name = deviceName(id) else { return nil }
-        return AudioInputDevice(id: String(id), name: name)
+    static func preferredInputDevice(selectedID: String?) -> AudioInputDevice? {
+        preferredInputDevice(selectedID: selectedID, devices: inputDevices())
     }
 
-    static func defaultInputDevice() -> AudioInputDevice? {
-        var id = AudioDeviceID()
-        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwarePropertyDefaultInputDevice,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain)
-        guard
-            AudioObjectGetPropertyData(
-                AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &id) == noErr
-        else { return nil }
-        return inputDevice(id: id)
+    static func preferredInputDevice(
+        selectedID: String?, devices: [AudioInputDevice]
+    ) -> AudioInputDevice? {
+        if let selectedID, let selected = devices.first(where: { $0.id == selectedID }) {
+            return selected
+        }
+        return devices.first(where: \.isBuiltIn) ?? devices.first
     }
 
-    private static func hasInputStreams(_ id: AudioDeviceID) -> Bool {
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioDevicePropertyStreams,
-            mScope: kAudioDevicePropertyScopeInput,
-            mElement: kAudioObjectPropertyElementMain)
-        var size: UInt32 = 0
-        return AudioObjectGetPropertyDataSize(id, &address, 0, nil, &size) == noErr && size > 0
+    static func captureDevice(selectedID: String?) -> AVCaptureDevice? {
+        let devices = captureDevices()
+        let inputs = devices.map(device(from:))
+        guard let preferred = preferredInputDevice(selectedID: selectedID, devices: inputs) else {
+            return AVCaptureDevice.default(for: .audio)
+        }
+        return devices.first(where: { $0.uniqueID == preferred.id })
     }
 
-    private static func deviceName(_ id: AudioDeviceID) -> String? {
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioObjectPropertyName,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain)
-        var name: Unmanaged<CFString>?
-        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
-        guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, &name) == noErr,
-            let name
-        else { return nil }
-        return name.takeUnretainedValue() as String
+    private static func captureDevices() -> [AVCaptureDevice] {
+        AVCaptureDevice.DiscoverySession(
+            deviceTypes: [.microphone], mediaType: .audio, position: .unspecified
+        ).devices
+    }
+
+    private static func device(from captureDevice: AVCaptureDevice) -> AudioInputDevice {
+        AudioInputDevice(
+            id: captureDevice.uniqueID,
+            name: captureDevice.localizedName,
+            isBuiltIn: captureDevice.transportType == kAudioDeviceTransportTypeBuiltIn)
     }
 }
