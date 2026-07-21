@@ -11,6 +11,7 @@ struct CapsuleView: View {
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             CapsuleContent(text: displayText) {
                 if model.dictationState.isListening {
