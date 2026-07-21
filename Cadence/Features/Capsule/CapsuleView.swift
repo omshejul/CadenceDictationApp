@@ -5,20 +5,15 @@ struct CapsuleView: View {
     var onSizeChange: (CGSize) -> Void = { _ in }
 
     var body: some View {
-        HStack(spacing: 8) {
+        CapsuleContent(text: displayText) {
             if model.dictationState.isListening {
                 LiveWaveform(level: model.audioLevel, color: color)
             } else {
-                Image(systemName: icon).foregroundStyle(color)
+                Image(systemName: icon)
+                    .foregroundStyle(color)
+                    .frame(width: CapsuleContentLayout.iconWidth)
             }
-            Text(displayText)
-                .font(.system(size: 12, weight: .medium))
-                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .frame(maxWidth: 460)
-        .fixedSize(horizontal: true, vertical: true)
         .background(CadenceTheme.capsuleSurface, in: Capsule())
         .overlay(Capsule().strokeBorder(color.opacity(0.35)))
         .contentShape(Capsule())
@@ -81,6 +76,95 @@ struct CapsuleView: View {
         }
     }
 
+}
+
+struct CapsuleContent<Leading: View>: View {
+    let text: String
+    let leading: Leading
+
+    init(text: String, @ViewBuilder leading: () -> Leading) {
+        self.text = text
+        self.leading = leading()
+    }
+
+    var body: some View {
+        CapsuleContentLayout {
+            leading
+            Text(text)
+                .font(.system(size: 12, weight: .medium))
+                .lineLimit(nil)
+                .multilineTextAlignment(.leading)
+        }
+        .padding(.horizontal, CapsuleContentLayout.horizontalPadding)
+        .padding(.vertical, 7)
+        .frame(minWidth: 52, minHeight: 30)
+        .fixedSize(horizontal: true, vertical: true)
+    }
+}
+
+struct CapsuleContentLayout: Layout {
+    static let maxPanelWidth: CGFloat = 460
+    static let iconWidth: CGFloat = 18
+    static let horizontalPadding: CGFloat = 12
+
+    private let spacing: CGFloat = 8
+    private var maximumContentWidth: CGFloat {
+        Self.maxPanelWidth - Self.horizontalPadding * 2
+    }
+
+    func sizeThatFits(
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) -> CGSize {
+        _ = proposal
+        guard subviews.count == 2 else { return .zero }
+        return measurements(for: subviews).contentSize
+    }
+
+    func placeSubviews(
+        in bounds: CGRect,
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) {
+        _ = proposal
+        guard subviews.count == 2 else { return }
+        let sizes = measurements(for: subviews)
+        let leadingOrigin = CGPoint(
+            x: bounds.minX,
+            y: bounds.midY - sizes.leading.height / 2)
+        subviews[0].place(
+            at: leadingOrigin,
+            anchor: .topLeading,
+            proposal: ProposedViewSize(sizes.leading))
+
+        let textOrigin = CGPoint(
+            x: bounds.minX + sizes.leading.width + spacing,
+            y: bounds.midY - sizes.text.height / 2)
+        subviews[1].place(
+            at: textOrigin,
+            anchor: .topLeading,
+            proposal: ProposedViewSize(sizes.text))
+    }
+
+    private func measurements(for subviews: Subviews) -> Measurements {
+        let leading = subviews[0].sizeThatFits(.unspecified)
+        let naturalText = subviews[1].sizeThatFits(.unspecified)
+        let contentWidth = min(maximumContentWidth, leading.width + spacing + naturalText.width)
+        let textWidth = max(1, contentWidth - leading.width - spacing)
+        let text = subviews[1].sizeThatFits(ProposedViewSize(width: textWidth, height: nil))
+        return Measurements(
+            leading: leading,
+            text: text,
+            contentSize: CGSize(width: contentWidth, height: max(leading.height, text.height)))
+    }
+
+    private struct Measurements {
+        let leading: CGSize
+        let text: CGSize
+        let contentSize: CGSize
+    }
 }
 
 private struct LiveWaveform: View {

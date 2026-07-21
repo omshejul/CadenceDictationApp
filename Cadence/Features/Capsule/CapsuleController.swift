@@ -23,9 +23,11 @@ final class CapsuleController: NSObject {
         panel.hidesOnDeactivate = false
 
         let content = NSHostingView(
-            rootView: CapsuleView { [weak self] in self?.resize(to: $0) }
-                .environmentObject(model)
-                .preferredColorScheme(.light))
+            rootView: CapsuleView { [weak self] size in
+                DispatchQueue.main.async { [weak self] in self?.resize(to: size) }
+            }
+            .environmentObject(model)
+            .preferredColorScheme(.light))
         content.sizingOptions = []
         content.frame = NSRect(origin: .zero, size: panel.contentLayoutRect.size)
         content.autoresizingMask = [.width, .height]

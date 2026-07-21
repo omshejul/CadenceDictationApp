@@ -1,8 +1,31 @@
+import AppKit
+import SwiftUI
 import XCTest
 
 @testable import Cadence
 
 final class CapsuleLayoutTests: XCTestCase {
+    @MainActor
+    func testCapsuleHeightGrowsToFitWrappedTranscript() {
+        let short = fittedSize(text: "Listening")
+        let long = fittedSize(
+            text:
+                "This is a long transcript that needs to wrap across several lines without being clipped by the floating panel."
+        )
+
+        XCTAssertEqual(short.height, 30)
+        XCTAssertGreaterThan(long.height, short.height)
+        XCTAssertEqual(long.width, CapsuleContentLayout.maxPanelWidth)
+    }
+
+    @MainActor
+    func testCapsuleWidthStaysCompactForShortStatusText() {
+        let size = fittedSize(text: "Pasting…")
+
+        XCTAssertLessThan(size.width, CapsuleContentLayout.maxPanelWidth)
+        XCTAssertEqual(size.height, 30)
+    }
+
     func testCapsuleIsHorizontallyCenteredAboveTheBottomEdge() {
         let screen = CGRect(x: 100, y: 50, width: 1_200, height: 800)
         let size = CGSize(width: 220, height: 54)
@@ -22,5 +45,15 @@ final class CapsuleLayoutTests: XCTestCase {
         XCTAssertEqual(frame.size, resized)
         XCTAssertEqual(frame.midX, screen.midX, accuracy: 0.001)
         XCTAssertEqual(frame.minY, 24, accuracy: 0.001)
+    }
+
+    @MainActor
+    private func fittedSize(text: String) -> CGSize {
+        let view = CapsuleContent(text: text) {
+            Color.clear.frame(
+                width: CapsuleContentLayout.iconWidth,
+                height: 16)
+        }
+        return NSHostingView(rootView: view).fittingSize
     }
 }
