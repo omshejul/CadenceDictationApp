@@ -20,12 +20,7 @@ struct SettingsView: View {
                     ) {
                         ForEach(PushToTalkBinding.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
-                    Picker("Microphone", selection: $model.selectedAudioDeviceID) {
-                        Text("System Default").tag(String?.none)
-                        ForEach(model.audioDevices) { device in
-                            Text(device.name).tag(Optional(device.id))
-                        }
-                    }
+                    LabeledContent("Microphone", value: "macOS system input")
                     Picker("Language", selection: $model.selectedLanguage) {
                         Text("Auto-detect").tag("auto")
                         Text("English").tag("en")

@@ -54,11 +54,8 @@ struct OnboardingView: View {
                 PermissionRow(title: "Microphone", granted: PermissionCenter.hasMicrophoneAccess) {
                     Task { _ = await PermissionCenter.requestMicrophone() }
                 }
-                Picker("Microphone", selection: $model.selectedAudioDeviceID) {
-                    Text("System Default").tag(String?.none)
-                    ForEach(model.audioDevices) { Text($0.name).tag(Optional($0.id)) }
-                }
-                Button("Refresh Microphones") { model.refreshAudioDevices() }
+                Text("Cadence uses the current macOS system input.")
+                    .foregroundStyle(.secondary)
             }
         case 2:
             VStack(spacing: 12) {

@@ -38,11 +38,4 @@ extension AppModel {
         shortcutMessage = "Push-to-talk: \(binding.title)."
     }
 
-    func refreshAudioDevices() {
-        audioDevices = AudioDeviceCatalog.inputDevices()
-        if let id = selectedAudioDeviceID, !audioDevices.contains(where: { $0.id == id }) {
-            selectedAudioDeviceID = nil
-        }
-    }
-
 }

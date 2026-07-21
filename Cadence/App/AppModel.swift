@@ -23,10 +23,6 @@ final class AppModel: ObservableObject {
     }
     @Published var retentionPolicy = AppModel.storedRetentionPolicy
     @Published var historySearch = ""
-    @Published var audioDevices = AudioDeviceCatalog.inputDevices()
-    @Published var selectedAudioDeviceID = UserDefaults.standard.string(forKey: "audioDeviceID") {
-        didSet { UserDefaults.standard.set(selectedAudioDeviceID, forKey: "audioDeviceID") }
-    }
     @Published var pushToTalkBinding =
         PushToTalkBinding(rawValue: UserDefaults.standard.string(forKey: "pushToTalkBinding") ?? "fn")
         ?? .function
@@ -79,11 +75,6 @@ final class AppModel: ObservableObject {
         configureShortcutMonitor()
         observeAudioLevels(audio.levels)
         observeActiveInput(audio.activeInputs)
-        if let selectedAudioDeviceID,
-            !audioDevices.contains(where: { $0.id == selectedAudioDeviceID })
-        {
-            self.selectedAudioDeviceID = nil
-        }
         Task { await refreshAll() }
     }
 
@@ -113,7 +104,7 @@ final class AppModel: ObservableObject {
         Task {
             beginPolling()
             await coordinator.start(
-                language: selectedLanguage, cleanupMode: cleanupMode, deviceID: selectedAudioDeviceID)
+                language: selectedLanguage, cleanupMode: cleanupMode)
             if startedFromShortcut, !pushToTalkHeld {
                 await coordinator.stop()
             }
