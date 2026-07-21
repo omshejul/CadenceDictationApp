@@ -36,11 +36,9 @@ struct APICostSummary: Equatable, Codable, Sendable {
     static let zero = APICostSummary(totalPicodollars: 0, callCount: 0)
 
     var formattedUSD: String {
-        let whole = totalPicodollars / 1_000_000_000_000
-        let remainder = totalPicodollars % 1_000_000_000_000
-        var fraction = String(format: "%012lld", remainder)
-        while fraction.count > 6, fraction.last == "0" { fraction.removeLast() }
-        return "$\(whole).\(fraction)"
+        var cents = totalPicodollars / 10_000_000_000
+        if totalPicodollars % 10_000_000_000 >= 5_000_000_000 { cents += 1 }
+        return String(format: "$%lld.%02lld", cents / 100, cents % 100)
     }
 }
 

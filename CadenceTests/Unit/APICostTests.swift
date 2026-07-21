@@ -25,6 +25,9 @@ final class APICostTests: XCTestCase {
                 inputTokens: 100, cachedInputTokens: 20, outputTokens: 10,
                 serviceTier: "priority"),
             710_000_000)
+        XCTAssertEqual(
+            APICostSummary(totalPicodollars: 5_000_000_000, callCount: 1).formattedUSD,
+            "$0.01")
     }
 
     func testRealtimeCompletedEventParsesDurationUsage() throws {
@@ -88,7 +91,7 @@ final class APICostTests: XCTestCase {
         let summary = await reloaded.summary()
         XCTAssertEqual(summary.totalPicodollars, 3_755_000_000)
         XCTAssertEqual(summary.callCount, 2)
-        XCTAssertEqual(summary.formattedUSD, "$0.003755")
+        XCTAssertEqual(summary.formattedUSD, "$0.00")
         try XCTUnwrap(UserDefaults(suiteName: suite)).removePersistentDomain(forName: suite)
     }
 }
