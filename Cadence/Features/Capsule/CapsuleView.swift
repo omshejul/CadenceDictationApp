@@ -23,7 +23,11 @@ struct CapsuleView: View {
                         .frame(width: CapsuleContentLayout.iconWidth)
                 }
             }
-            .background(.ultraThinMaterial, in: Capsule())
+            .background {
+                Capsule()
+                    .fill(.ultraThinMaterial)
+                    .overlay(Capsule().fill(.white.opacity(0.2)))
+            }
             .contentShape(Capsule())
             .animation(.smooth(duration: 0.2, extraBounce: 0), value: displayText)
         }
