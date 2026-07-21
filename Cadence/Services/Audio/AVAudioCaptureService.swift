@@ -1,5 +1,4 @@
 @preconcurrency import AVFoundation
-import AudioToolbox
 import Foundation
 
 final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
@@ -39,7 +38,7 @@ final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
             sequence = 0
         }
         do {
-            try configureAndStart(sessionID: sessionID, deviceID: deviceID)
+            try configureAndStart(sessionID: sessionID)
         } catch {
             tearDownGraph(reset: true)
             throw CadenceError.microphoneUnavailable
@@ -51,27 +50,11 @@ final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
         lock.withLock { activeSessionID = nil }
     }
 
-    private func configureAndStart(sessionID: SessionID, deviceID: String?) throws {
+    private func configureAndStart(sessionID: SessionID) throws {
         let input = engine.inputNode
-        var activeInput = AudioDeviceCatalog.defaultInputDevice()
+        let activeInput = AudioDeviceCatalog.defaultInputDevice()
         if input.isVoiceProcessingEnabled {
             try input.setVoiceProcessingEnabled(false)
-        }
-        if let requestedID = deviceID.flatMap(AudioDeviceID.init),
-            AudioDeviceCatalog.inputDevice(id: requestedID) != nil,
-            let audioUnit = input.audioUnit
-        {
-            var numericID = requestedID
-            let status = AudioUnitSetProperty(
-                audioUnit,
-                kAudioOutputUnitProperty_CurrentDevice,
-                kAudioUnitScope_Global,
-                0,
-                &numericID,
-                UInt32(MemoryLayout<AudioDeviceID>.size))
-            if status == noErr {
-                activeInput = AudioDeviceCatalog.inputDevice(id: requestedID)
-            }
         }
         input.installTap(onBus: 0, bufferSize: 1_200, format: nil) { [weak self] buffer, _ in
             self?.enqueue(buffer, sourceFormat: buffer.format, sessionID: sessionID)
