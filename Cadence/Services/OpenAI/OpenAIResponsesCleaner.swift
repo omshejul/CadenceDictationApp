@@ -3,19 +3,23 @@ import Foundation
 actor OpenAIResponsesCleaner: CleaningUp {
     static let cleanupModel = "gpt-5.6-terra"
     static let cleanupReasoningEffort = "low"
+    static let cleanupServiceTier = "default"
 
     private let credentialStore: any CredentialStoring
     private let session: URLSession
     private let endpoint: URL?
+    private let costRecorder: any APICostRecording
 
     init(
         credentialStore: any CredentialStoring,
         session: URLSession = .shared,
-        endpoint: URL? = URL(string: "https://api.openai.com/v1/responses")
+        endpoint: URL? = URL(string: "https://api.openai.com/v1/responses"),
+        costRecorder: any APICostRecording = NullAPICostRecorder()
     ) {
         self.credentialStore = credentialStore
         self.session = session
         self.endpoint = endpoint
+        self.costRecorder = costRecorder
     }
 
     func clean(_ request: CleanupRequest) async throws -> CleanupResult {
@@ -48,6 +52,7 @@ actor OpenAIResponsesCleaner: CleaningUp {
             ResponsesRequest(
                 model: Self.cleanupModel,
                 reasoning: .init(effort: Self.cleanupReasoningEffort),
+                serviceTier: Self.cleanupServiceTier,
                 store: false,
                 maxOutputTokens: 8_192,
                 instructions: PromptCatalog.cleanup,
@@ -57,6 +62,17 @@ actor OpenAIResponsesCleaner: CleaningUp {
         do {
             let data = try await responseData(for: urlRequest)
             let decoded = try JSONDecoder().decode(ResponsesResponse.self, from: data)
+            if let usage = decoded.usage {
+                let cost = OpenAIAPIPricing.gpt56Terra(
+                    inputTokens: usage.inputTokens,
+                    cachedInputTokens: usage.inputTokensDetails?.cachedTokens ?? 0,
+                    outputTokens: usage.outputTokens,
+                    serviceTier: decoded.serviceTier)
+                await costRecorder.record(
+                    APICostRecord(
+                        model: decoded.model ?? Self.cleanupModel, operation: "formatting",
+                        costPicodollars: cost))
+            }
             let candidate = decoded.output
                 .filter { $0.type == "message" }
                 .flatMap(\.content)
@@ -162,6 +178,7 @@ private struct ResponsesRequest: Encodable {
     struct Reasoning: Encodable { let effort: String }
     let model: String
     let reasoning: Reasoning
+    let serviceTier: String
     let store: Bool
     let maxOutputTokens: Int
     let instructions: String
@@ -169,11 +186,30 @@ private struct ResponsesRequest: Encodable {
 
     enum CodingKeys: String, CodingKey {
         case model, reasoning, store, instructions, input
+        case serviceTier = "service_tier"
         case maxOutputTokens = "max_output_tokens"
     }
 }
 
 struct ResponsesResponse: Decodable, Sendable {
+    struct Usage: Decodable, Sendable {
+        struct InputTokenDetails: Decodable, Sendable {
+            let cachedTokens: Int
+
+            enum CodingKeys: String, CodingKey { case cachedTokens = "cached_tokens" }
+        }
+
+        let inputTokens: Int
+        let inputTokensDetails: InputTokenDetails?
+        let outputTokens: Int
+
+        enum CodingKeys: String, CodingKey {
+            case inputTokens = "input_tokens"
+            case inputTokensDetails = "input_tokens_details"
+            case outputTokens = "output_tokens"
+        }
+    }
+
     struct Output: Decodable, Sendable {
         struct Content: Decodable, Sendable {
             let type: String
@@ -183,4 +219,12 @@ struct ResponsesResponse: Decodable, Sendable {
         let content: [Content]
     }
     let output: [Output]
+    let model: String?
+    let serviceTier: String?
+    let usage: Usage?
+
+    enum CodingKeys: String, CodingKey {
+        case output, model, usage
+        case serviceTier = "service_tier"
+    }
 }

@@ -10,15 +10,18 @@ struct OpenAIHighAccuracyTranscriber: Sendable {
     private let credentialStore: any CredentialStoring
     private let session: URLSession
     private let endpoint: URL
+    private let costRecorder: any APICostRecording
 
     init(
         credentialStore: any CredentialStoring,
         session: URLSession = .shared,
-        endpoint: URL = URL(string: "https://api.openai.com/v1/audio/transcriptions")!
+        endpoint: URL = URL(string: "https://api.openai.com/v1/audio/transcriptions")!,
+        costRecorder: any APICostRecording = NullAPICostRecorder()
     ) {
         self.credentialStore = credentialStore
         self.session = session
         self.endpoint = endpoint
+        self.costRecorder = costRecorder
     }
 
     func transcribe(chunks: [AudioChunk], language: String) async throws -> String {
@@ -45,8 +48,17 @@ struct OpenAIHighAccuracyTranscriber: Sendable {
         guard let http = response as? HTTPURLResponse else { throw CadenceError.offline }
         switch http.statusCode {
         case 200..<300:
+            let response = try JSONDecoder().decode(Response.self, from: data)
+            if let usage = response.usage,
+                let cost = OpenAIAPIPricing.transcription(model: Self.model, usage: usage)
+            {
+                await costRecorder.record(
+                    APICostRecord(
+                        model: Self.model, operation: "final transcription",
+                        costPicodollars: cost))
+            }
             let text = TranscriptScriptPolicy.latinized(
-                try JSONDecoder().decode(Response.self, from: data).text.trimmed)
+                response.text.trimmed)
             return TranscriptEvidenceFilter.accepts(text, evidence: evidence) ? text : ""
         case 401:
             throw CadenceError.invalidCredential
@@ -157,7 +169,10 @@ enum TranscriptEvidenceFilter {
 }
 
 extension OpenAIHighAccuracyTranscriber {
-    fileprivate struct Response: Decodable { let text: String }
+    fileprivate struct Response: Decodable {
+        let text: String
+        let usage: OpenAITranscriptionUsage?
+    }
 }
 
 extension Data {

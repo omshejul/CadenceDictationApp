@@ -23,6 +23,27 @@ struct RecordingLogEntry: Identifiable, Equatable, Codable, Sendable {
     let audioBytes: Int
 }
 
+struct APICostRecord: Equatable, Sendable {
+    let model: String
+    let operation: String
+    let costPicodollars: Int64
+}
+
+struct APICostSummary: Equatable, Codable, Sendable {
+    var totalPicodollars: Int64
+    var callCount: Int
+
+    static let zero = APICostSummary(totalPicodollars: 0, callCount: 0)
+
+    var formattedUSD: String {
+        let whole = totalPicodollars / 1_000_000_000_000
+        let remainder = totalPicodollars % 1_000_000_000_000
+        var fraction = String(format: "%012lld", remainder)
+        while fraction.count > 6, fraction.last == "0" { fraction.removeLast() }
+        return "$\(whole).\(fraction)"
+    }
+}
+
 struct AudioChunk: Equatable, Sendable {
     let sessionID: SessionID
     let sequence: Int

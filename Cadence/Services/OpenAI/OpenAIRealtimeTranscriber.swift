@@ -6,6 +6,7 @@ actor OpenAIRealtimeTranscriber: Transcribing {
     private let credentialStore: any CredentialStoring
     private let urlSession: URLSession
     private let highAccuracyTranscriber: OpenAIHighAccuracyTranscriber
+    private let costRecorder: any APICostRecording
     private var socket: URLSessionWebSocketTask?
     private var connectionTask: Task<Void, Never>?
     private var receiveTask: Task<Void, Never>?
@@ -31,11 +32,15 @@ actor OpenAIRealtimeTranscriber: Transcribing {
     static let finalTranscriptionModel = OpenAIHighAccuracyTranscriber.model
     static let noiseReductionType = "far_field"
 
-    init(credentialStore: any CredentialStoring, urlSession: URLSession = .shared) {
+    init(
+        credentialStore: any CredentialStoring, urlSession: URLSession = .shared,
+        costRecorder: any APICostRecording = NullAPICostRecorder()
+    ) {
         self.credentialStore = credentialStore
         self.urlSession = urlSession
+        self.costRecorder = costRecorder
         highAccuracyTranscriber = OpenAIHighAccuracyTranscriber(
-            credentialStore: credentialStore, session: urlSession)
+            credentialStore: credentialStore, session: urlSession, costRecorder: costRecorder)
         let stream = AsyncThrowingStream<TranscriptionEvent, Error>.makeStream()
         events = stream.stream
         continuation = stream.continuation
@@ -213,6 +218,15 @@ actor OpenAIRealtimeTranscriber: Transcribing {
                 case .data(let value): data = value
                 @unknown default: continue
                 }
+                if let usage = Self.parseUsage(data),
+                    let cost = OpenAIAPIPricing.transcription(
+                        model: Self.transcriptionModel, usage: usage)
+                {
+                    await costRecorder.record(
+                        APICostRecord(
+                            model: Self.transcriptionModel, operation: "live transcription",
+                            costPicodollars: cost))
+                }
                 if let event = Self.parseEvent(data, sessionID: sessionID) {
                     switch event {
                     case .final(_, let itemID, let text):
@@ -369,6 +383,10 @@ actor OpenAIRealtimeTranscriber: Transcribing {
             return nil
         }
     }
+
+    static func parseUsage(_ data: Data) -> OpenAITranscriptionUsage? {
+        try? JSONDecoder().decode(EventEnvelope.self, from: data).usage
+    }
 }
 
 private struct EventEnvelope: Decodable {
@@ -381,9 +399,10 @@ private struct EventEnvelope: Decodable {
     let error: ProviderError?
     let previousItemID: String?
     let item: Item?
+    let usage: OpenAITranscriptionUsage?
 
     enum CodingKeys: String, CodingKey {
-        case type, delta, transcript, error, item
+        case type, delta, transcript, error, item, usage
         case itemID = "item_id"
         case previousItemID = "previous_item_id"
     }

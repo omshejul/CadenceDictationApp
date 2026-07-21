@@ -33,6 +33,11 @@ protocol CredentialStoring: Sendable {
     func removeAPIKey() async throws
 }
 
+protocol APICostRecording: Sendable {
+    func record(_ record: APICostRecord) async
+    func summary() async -> APICostSummary
+}
+
 protocol HistoryPersisting: Sendable {
     func save(_ session: DictationSession) async throws
     func search(_ query: HistoryQuery) async throws -> [DictationSession]
