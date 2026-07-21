@@ -18,6 +18,8 @@ struct CapsuleView: View {
                 if model.dictationState.isListening {
                     LiveWaveform(level: model.audioLevel)
                         .foregroundStyle(CadenceTheme.accent)
+                } else if case .succeeded = model.dictationState {
+                    SuccessIndicator()
                 } else {
                     Image(systemName: icon)
                         .foregroundStyle(color)
@@ -84,7 +86,6 @@ struct CapsuleView: View {
         switch model.dictationState {
         case .recoverableFailure: .orange
         case .fatalFailure: .red
-        case .succeeded: .green
         default: CadenceTheme.accent
         }
     }
@@ -190,6 +191,20 @@ struct CapsuleContentLayout: Layout {
         let leading: CGSize
         let text: CGSize
         let contentSize: CGSize
+    }
+}
+
+private struct SuccessIndicator: View {
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(Color(red: 0.03, green: 0.2, blue: 0.1))
+            Image(systemName: "checkmark")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(Color(red: 0.25, green: 1, blue: 0.45))
+        }
+        .frame(width: CapsuleContentLayout.iconWidth, height: CapsuleContentLayout.iconWidth)
+        .accessibilityHidden(true)
     }
 }
 
