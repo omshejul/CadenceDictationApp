@@ -3,8 +3,6 @@ import AudioToolbox
 import Foundation
 
 final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
-    static let usesSystemVoiceProcessing = true
-
     let levels: AsyncStream<AudioLevel>
     let chunks: AsyncThrowingStream<AudioChunk, Error>
     let activeInputs: AsyncStream<AudioInputDevice>
@@ -30,45 +28,38 @@ final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
         levelContinuation = level.continuation
         chunkContinuation = chunk.continuation
         activeInputContinuation = input.continuation
+        if AVCaptureDevice.authorizationStatus(for: .audio) == .authorized {
+            _ = engine.inputNode
+            engine.prepare()
+        }
     }
 
     func start(sessionID: SessionID, deviceID: String?) async throws {
         let granted = await requestMicrophoneAccess()
         guard granted else { throw CadenceError.microphoneDenied }
-        await stop()
+        if lock.withLock({ activeSessionID != nil }) { await stop() }
         lock.withLock {
             activeSessionID = sessionID
             sequence = 0
         }
-        let useVoiceProcessing = Self.shouldUseVoiceProcessing(
-            outputTransportType: Self.defaultOutputTransportType())
         do {
-            try configureAndStart(
-                sessionID: sessionID, deviceID: deviceID, voiceProcessing: useVoiceProcessing)
+            try configureAndStart(sessionID: sessionID, deviceID: deviceID)
         } catch {
-            tearDownGraph()
-            guard useVoiceProcessing else { throw CadenceError.microphoneUnavailable }
-            do {
-                try configureAndStart(sessionID: sessionID, deviceID: deviceID, voiceProcessing: false)
-            } catch {
-                tearDownGraph()
-                throw CadenceError.microphoneUnavailable
-            }
+            tearDownGraph(reset: true)
+            throw CadenceError.microphoneUnavailable
         }
     }
 
     func stop() async {
-        tearDownGraph()
+        tearDownGraph(reset: false)
         lock.withLock { activeSessionID = nil }
     }
 
-    private func configureAndStart(
-        sessionID: SessionID, deviceID: String?, voiceProcessing: Bool
-    ) throws {
+    private func configureAndStart(sessionID: SessionID, deviceID: String?) throws {
         let input = engine.inputNode
         var activeInput = AudioDeviceCatalog.defaultInputDevice()
-        if input.isVoiceProcessingEnabled != voiceProcessing {
-            try input.setVoiceProcessingEnabled(voiceProcessing)
+        if input.isVoiceProcessingEnabled {
+            try input.setVoiceProcessingEnabled(false)
         }
         if let requestedID = deviceID.flatMap(AudioDeviceID.init),
             AudioDeviceCatalog.inputDevice(id: requestedID) != nil,
@@ -101,7 +92,7 @@ final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
         }
     }
 
-    private func tearDownGraph() {
+    private func tearDownGraph(reset: Bool) {
         if engine.isRunning { engine.stop() }
         if tapInstalled {
             engine.inputNode.removeTap(onBus: 0)
@@ -110,38 +101,7 @@ final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
         if engine.inputNode.isVoiceProcessingEnabled {
             try? engine.inputNode.setVoiceProcessingEnabled(false)
         }
-        engine.reset()
-    }
-
-    static func shouldUseVoiceProcessing(outputTransportType: UInt32?) -> Bool {
-        outputTransportType != kAudioDeviceTransportTypeBluetooth
-            && outputTransportType != kAudioDeviceTransportTypeBluetoothLE
-    }
-
-    private static func defaultOutputTransportType() -> UInt32? {
-        var outputDevice = AudioDeviceID()
-        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwarePropertyDefaultOutputDevice,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain)
-        guard
-            AudioObjectGetPropertyData(
-                AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size,
-                &outputDevice) == noErr
-        else { return nil }
-
-        var transportType: UInt32 = 0
-        size = UInt32(MemoryLayout<UInt32>.size)
-        address = AudioObjectPropertyAddress(
-            mSelector: kAudioDevicePropertyTransportType,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain)
-        guard
-            AudioObjectGetPropertyData(
-                outputDevice, &address, 0, nil, &size, &transportType) == noErr
-        else { return nil }
-        return transportType
+        if reset { engine.reset() } else { engine.prepare() }
     }
 
     private func requestMicrophoneAccess() async -> Bool {

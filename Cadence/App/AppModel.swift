@@ -43,6 +43,7 @@ final class AppModel: ObservableObject {
     var activeInputTask: Task<Void, Never>?
     var shortcutMonitor: GlobalShortcutMonitor?
     var lastLoggedState: DictationState?
+    private var pushToTalkHeld = false
 
     init() {
         onboardingComplete =
@@ -92,12 +93,12 @@ final class AppModel: ObservableObject {
         activeInputTask?.cancel()
     }
 
-    func startDictation() {
+    func startDictation(startedFromShortcut: Bool = false) {
         if dictationState.isTerminal {
             Task {
                 await coordinator.reset()
                 dictationState = .idle
-                startDictation()
+                startDictation(startedFromShortcut: startedFromShortcut)
             }
             return
         }
@@ -113,6 +114,9 @@ final class AppModel: ObservableObject {
             beginPolling()
             await coordinator.start(
                 language: selectedLanguage, cleanupMode: cleanupMode, deviceID: selectedAudioDeviceID)
+            if startedFromShortcut, !pushToTalkHeld {
+                await coordinator.stop()
+            }
         }
     }
 
@@ -157,8 +161,14 @@ final class AppModel: ObservableObject {
     func configureShortcutMonitor() {
         shortcutMonitor?.stop()
         shortcutMonitor = GlobalShortcutMonitor(
-            onPushStart: { [weak self] in self?.startDictation() },
-            onPushStop: { [weak self] in self?.stopDictation() },
+            onPushStart: { [weak self] in
+                self?.pushToTalkHeld = true
+                self?.startDictation(startedFromShortcut: true)
+            },
+            onPushStop: { [weak self] in
+                self?.pushToTalkHeld = false
+                self?.stopDictation()
+            },
             pushBinding: pushToTalkBinding)
         shortcutMonitor?.start()
     }

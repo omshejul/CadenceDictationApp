@@ -143,7 +143,9 @@ enum TranscriptEvidenceFilter {
     static func accepts(_ transcript: String, evidence: AudioSignalEvidence) -> Bool {
         let words = transcript.split(whereSeparator: { $0.isWhitespace || $0.isPunctuation })
         guard !words.isEmpty, evidence.hasAudibleSignal else { return false }
-        if words.count <= 4 { return evidence.hasSpeechLikeDynamics }
+        let normalized = words.joined(separator: " ").lowercased()
+        let knownHallucinations = ["hello", "open the app", "microphone not working"]
+        if knownHallucinations.contains(normalized) { return evidence.hasSpeechLikeDynamics }
         return true
     }
 }

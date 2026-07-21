@@ -1,23 +1,9 @@
 import AVFoundation
-import CoreAudio
 import XCTest
 
 @testable import Cadence
 
 final class AudioConversionTests: XCTestCase {
-    func testBluetoothOutputDoesNotEnableFullDuplexVoiceProcessing() {
-        XCTAssertFalse(
-            AVAudioCaptureService.shouldUseVoiceProcessing(
-                outputTransportType: kAudioDeviceTransportTypeBluetooth))
-        XCTAssertFalse(
-            AVAudioCaptureService.shouldUseVoiceProcessing(
-                outputTransportType: kAudioDeviceTransportTypeBluetoothLE))
-        XCTAssertTrue(
-            AVAudioCaptureService.shouldUseVoiceProcessing(
-                outputTransportType: kAudioDeviceTransportTypeBuiltIn))
-        XCTAssertTrue(AVAudioCaptureService.shouldUseVoiceProcessing(outputTransportType: nil))
-    }
-
     func testFR003DownsamplesStereo48kHzWithoutUndersizedOutputBuffer() throws {
         let format = try XCTUnwrap(
             AVAudioFormat(
@@ -97,6 +83,14 @@ final class AudioConversionTests: XCTestCase {
 
         XCTAssertTrue(evidence.hasSpeechLikeDynamics)
         XCTAssertTrue(TranscriptEvidenceFilter.accepts("hello", evidence: evidence))
+    }
+
+    func testOrdinaryShortTranscriptIsNotRejectedByNoiseHeuristic() {
+        let weakEvidence = AudioSignalEvidence(
+            peakDBFS: -30, dynamicRangeDB: 4.8, activeFrameCount: 2)
+
+        XCTAssertTrue(TranscriptEvidenceFilter.accepts("send it now", evidence: weakEvidence))
+        XCTAssertFalse(TranscriptEvidenceFilter.accepts("hello", evidence: weakEvidence))
     }
 
 }

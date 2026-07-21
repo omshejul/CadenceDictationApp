@@ -22,6 +22,7 @@ actor DictationCoordinator {
     private var audioChunkCount = 0
     private var audioByteCount = 0
     private var isStarting = false
+    private var stopRequestedDuringStart: SessionID?
 
     private(set) var state: DictationState = .idle
     var partialTranscript: String { transcript.preview }
@@ -63,6 +64,7 @@ actor DictationCoordinator {
         audioChunkCount = 0
         audioByteCount = 0
         completedSessionID = nil
+        stopRequestedDuringStart = nil
         let id = SessionID()
         state = .preparing(id)
         session = ActiveSession(
@@ -82,6 +84,10 @@ actor DictationCoordinator {
             }
             state = .listening(id, startedAt: clock.now)
             updateFocus(await capturedFocus, sessionID: id)
+            if stopRequestedDuringStart == id {
+                stopRequestedDuringStart = nil
+                await commit(sessionID: id)
+            }
         } catch let error as CadenceError {
             await audio.stop()
             await transcriber.cancel()
@@ -109,7 +115,15 @@ actor DictationCoordinator {
     }
 
     func stop() async {
+        if case .preparing(let id) = state {
+            stopRequestedDuringStart = id
+            return
+        }
         guard case .listening(let id, _) = state else { return }
+        await commit(sessionID: id)
+    }
+
+    private func commit(sessionID id: SessionID) async {
         state = .committing(id)
         session?.stopRequestedAt = Date()
         await audio.stop()

@@ -210,6 +210,29 @@ final class DictationCoordinatorTests: XCTestCase {
         await coordinator.cancel()
     }
 
+    func testShortcutReleaseDuringAudioStartupStillCommitsTheSession() async {
+        let gate = AudioStartGate()
+        let coordinator = DictationCoordinator(
+            audio: GatedStartAudio(gate: gate),
+            transcriber: FakeTranscriber(finalText: "captured from key down"),
+            cleaner: FakeCleaner(), context: FakeContext(),
+            inserter: FakeInserter(confirmed: true), history: MemoryHistoryStore(),
+            recovery: MemoryRecoveryStore())
+
+        let startTask = Task { await coordinator.start() }
+        for _ in 0..<50 {
+            if case .preparing = await coordinator.state { break }
+            try? await Task.sleep(for: .milliseconds(2))
+        }
+        await coordinator.stop()
+        await gate.release()
+        await startTask.value
+
+        guard case .succeeded = await waitForTerminal(coordinator) else {
+            return XCTFail("A key-up during startup must commit instead of being ignored")
+        }
+    }
+
     func testHighAccuracyFinalizationIsVisibleWhileItRuns() async {
         let transcriber = RecoveringTranscriber()
         let coordinator = DictationCoordinator(
@@ -296,6 +319,39 @@ private final class ProbedAudio: @unchecked Sendable, AudioCapturing {
         _ = sessionID
         _ = deviceID
         await probe.markStarted()
+    }
+
+    func stop() async {}
+}
+
+private actor AudioStartGate {
+    private var isReleased = false
+    private var continuation: CheckedContinuation<Void, Never>?
+
+    func wait() async {
+        if !isReleased {
+            await withCheckedContinuation { continuation = $0 }
+        }
+    }
+
+    func release() {
+        isReleased = true
+        continuation?.resume()
+        continuation = nil
+    }
+}
+
+private final class GatedStartAudio: @unchecked Sendable, AudioCapturing {
+    let levels = AsyncStream<AudioLevel> { $0.finish() }
+    let chunks = AsyncThrowingStream<AudioChunk, Error> { _ in }
+    private let gate: AudioStartGate
+
+    init(gate: AudioStartGate) { self.gate = gate }
+
+    func start(sessionID: SessionID, deviceID: String?) async throws {
+        _ = sessionID
+        _ = deviceID
+        await gate.wait()
     }
 
     func stop() async {}
