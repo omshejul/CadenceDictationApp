@@ -15,4 +15,20 @@ final class ShortcutConfigurationTests: XCTestCase {
         XCTAssertEqual(state.flagsChanged(isDown: false), .stop)
         XCTAssertEqual(state.flagsChanged(isDown: false), .none)
     }
+
+    func testFunctionBindingRecognizesFunctionWithoutControl() {
+        XCTAssertTrue(
+            ShortcutModifierState.isDown(for: .function, flags: [.maskSecondaryFn]))
+        XCTAssertFalse(
+            ShortcutModifierState.isDown(for: .function, flags: [.maskControl]))
+    }
+
+    func testControlOptionBindingKeepsItsExistingChord() {
+        XCTAssertTrue(
+            ShortcutModifierState.isDown(
+                for: .controlOption, flags: [.maskControl, .maskAlternate]))
+        XCTAssertFalse(
+            ShortcutModifierState.isDown(
+                for: .controlOption, flags: [.maskControl, .maskAlternate, .maskCommand]))
+    }
 }

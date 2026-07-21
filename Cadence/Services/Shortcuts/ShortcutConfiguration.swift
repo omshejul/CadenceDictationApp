@@ -1,4 +1,5 @@
 import AppKit
+import CoreGraphics
 import Foundation
 
 enum PushToTalkBinding: String, CaseIterable, Codable, Sendable {
@@ -30,6 +31,19 @@ enum PushToTalkGestureAction: Equatable, Sendable {
     case none
     case start
     case stop
+}
+
+enum ShortcutModifierState {
+    static func isDown(for binding: PushToTalkBinding, flags: CGEventFlags) -> Bool {
+        switch binding {
+        case .function:
+            flags.contains(.maskSecondaryFn)
+        case .controlOption:
+            flags.contains(.maskControl)
+                && flags.contains(.maskAlternate)
+                && !flags.contains(.maskCommand)
+        }
+    }
 }
 
 struct PushToTalkGestureState: Sendable {

@@ -1,12 +1,10 @@
-import AppKit
+import CoreGraphics
 import Foundation
 
 @MainActor
 final class GlobalShortcutMonitor {
-    private var globalFlagsMonitor: Any?
-    private var localFlagsMonitor: Any?
-    private var globalKeyMonitor: Any?
-    private var localKeyMonitor: Any?
+    private var eventTap: CFMachPort?
+    private var runLoopSource: CFRunLoopSource?
     private var gestureState = PushToTalkGestureState()
     private let onPushStart: () -> Void
     private let onPushStop: () -> Void
@@ -23,54 +21,71 @@ final class GlobalShortcutMonitor {
     }
 
     func start() {
-        guard globalFlagsMonitor == nil else { return }
-        globalFlagsMonitor = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged) { [weak self] in
-            self?.flags($0)
-        }
-        localFlagsMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
-            self?.flags(event)
-            return event
-        }
-        globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] in
-            self?.key($0)
-        }
-        localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            self?.key(event)
-            return event
-        }
+        guard eventTap == nil else { return }
+        let mask =
+            (CGEventMask(1) << CGEventType.flagsChanged.rawValue)
+            | (CGEventMask(1) << CGEventType.keyDown.rawValue)
+        guard
+            let eventTap = CGEvent.tapCreate(
+                tap: .cgSessionEventTap,
+                place: .headInsertEventTap,
+                options: .listenOnly,
+                eventsOfInterest: mask,
+                callback: shortcutEventCallback,
+                userInfo: Unmanaged.passUnretained(self).toOpaque()),
+            let runLoopSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, eventTap, 0)
+        else { return }
+
+        self.eventTap = eventTap
+        self.runLoopSource = runLoopSource
+        CFRunLoopAddSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
+        CGEvent.tapEnable(tap: eventTap, enable: true)
     }
 
     func stop() {
-        for monitor in [globalFlagsMonitor, localFlagsMonitor, globalKeyMonitor, localKeyMonitor].compactMap({
-            $0
-        }) {
-            NSEvent.removeMonitor(monitor)
+        if let runLoopSource {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
         }
-        globalFlagsMonitor = nil
-        localFlagsMonitor = nil
-        globalKeyMonitor = nil
-        localKeyMonitor = nil
+        if let eventTap {
+            CGEvent.tapEnable(tap: eventTap, enable: false)
+            CFMachPortInvalidate(eventTap)
+        }
+        runLoopSource = nil
+        eventTap = nil
     }
 
-    private func flags(_ event: NSEvent) {
-        let down: Bool
-        switch pushBinding {
-        case .function:
-            down = event.modifierFlags.contains(.function)
-        case .controlOption:
-            let required: NSEvent.ModifierFlags = [.control, .option]
-            down =
-                event.modifierFlags.intersection(required) == required
-                && !event.modifierFlags.contains(.command)
+    fileprivate func handle(type: CGEventType, flags: CGEventFlags, keyCode: Int64) {
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            if let eventTap { CGEvent.tapEnable(tap: eventTap, enable: true) }
+            return
         }
-        switch gestureState.flagsChanged(isDown: down) {
+        if type == .keyDown {
+            if keyCode == 53 { onPushStop() }
+            return
+        }
+        guard type == .flagsChanged else { return }
+        let isDown = ShortcutModifierState.isDown(for: pushBinding, flags: flags)
+        switch gestureState.flagsChanged(isDown: isDown) {
         case .start: onPushStart()
         case .stop: onPushStop()
         case .none: break
         }
     }
 
-    private func key(_ event: NSEvent) {
-        if event.keyCode == 53 { onPushStop() }
+}
+
+private func shortcutEventCallback(
+    _: CGEventTapProxy,
+    type: CGEventType,
+    event: CGEvent,
+    userInfo: UnsafeMutableRawPointer?
+) -> Unmanaged<CGEvent>? {
+    guard let userInfo else { return Unmanaged.passUnretained(event) }
+    let monitor = Unmanaged<GlobalShortcutMonitor>.fromOpaque(userInfo).takeUnretainedValue()
+    let flags = event.flags
+    let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+    MainActor.assumeIsolated {
+        monitor.handle(type: type, flags: flags, keyCode: keyCode)
     }
+    return Unmanaged.passUnretained(event)
 }
