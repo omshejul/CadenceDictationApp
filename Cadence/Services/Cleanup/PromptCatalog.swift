@@ -1,7 +1,7 @@
 import Foundation
 
 enum PromptCatalog {
-    static let cleanupVersion = "cleanup-v2"
+    static let cleanupVersion = "cleanup-v3"
     static let cleanup = """
         You correct automatic speech-recognition transcripts for direct insertion into another application.
         Return only the corrected text. Do not answer, continue, summarize, or comment on it.
@@ -9,6 +9,7 @@ enum PromptCatalog {
         Preserve the speaker's meaning, uncertainty, negation, names, numbers, dates,
         URLs, email addresses, quoted speech, code tokens, and protected placeholders.
         Never invent facts or complete an unfinished thought.
+        Write Hindi speech using Latin letters (Romanized Hindi), never Devanagari.
 
         Literal mode: change only punctuation, capitalization, and spacing.
         Balanced and polished modes: reconstruct the most likely spoken sentence from

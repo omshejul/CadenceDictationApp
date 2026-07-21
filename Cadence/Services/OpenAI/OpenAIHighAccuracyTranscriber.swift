@@ -4,6 +4,8 @@ struct OpenAIHighAccuracyTranscriber: Sendable {
     static let model = "gpt-4o-transcribe"
     static let timeout: TimeInterval = 10
     static let temperature = "0"
+    static let romanizedHindiPrompt =
+        "Hindi ko sirf Latin aksharon mein likhen. Devanagari ka istemal na karen."
 
     private let credentialStore: any CredentialStoring
     private let session: URLSession
@@ -43,7 +45,8 @@ struct OpenAIHighAccuracyTranscriber: Sendable {
         guard let http = response as? HTTPURLResponse else { throw CadenceError.offline }
         switch http.statusCode {
         case 200..<300:
-            let text = try JSONDecoder().decode(Response.self, from: data).text.trimmed
+            let text = TranscriptScriptPolicy.latinized(
+                try JSONDecoder().decode(Response.self, from: data).text.trimmed)
             return TranscriptEvidenceFilter.accepts(text, evidence: evidence) ? text : ""
         case 401:
             throw CadenceError.invalidCredential
@@ -84,6 +87,9 @@ struct OpenAIHighAccuracyTranscriber: Sendable {
         body.appendFormField(name: "temperature", value: temperature, boundary: boundary)
         if language != "auto" {
             body.appendFormField(name: "language", value: language, boundary: boundary)
+        }
+        if language == "hi" {
+            body.appendFormField(name: "prompt", value: romanizedHindiPrompt, boundary: boundary)
         }
         body.append(contentsOf: Data("--\(boundary)\r\n".utf8))
         body.append(

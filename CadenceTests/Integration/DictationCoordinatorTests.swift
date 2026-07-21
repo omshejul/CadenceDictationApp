@@ -24,6 +24,24 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(persisted, "Hello cadence.")
     }
 
+    func testHindiPipelinePersistsLatinScriptOnly() async throws {
+        let history = MemoryHistoryStore()
+        let coordinator = DictationCoordinator(
+            audio: FakeAudio(), transcriber: FakeTranscriber(finalText: "यह ठीक है"),
+            cleaner: FakeCleaner(), context: FakeContext(), inserter: FakeInserter(confirmed: true),
+            history: history, recovery: MemoryRecoveryStore())
+
+        await coordinator.start(language: "hi")
+        await coordinator.stop()
+        guard case .succeeded = await waitForTerminal(coordinator) else {
+            return XCTFail("Expected success")
+        }
+
+        let persisted = try await history.search(.recent).first?.finalText ?? ""
+        XCTAssertFalse(TranscriptScriptPolicy.containsDevanagari(persisted))
+        XCTAssertTrue(persisted.range(of: #"^[A-Za-z .]+$"#, options: .regularExpression) != nil)
+    }
+
     func testFR007FailedInsertionCreatesRecoveryItem() async throws {
         let recovery = MemoryRecoveryStore()
         let history = MemoryHistoryStore()

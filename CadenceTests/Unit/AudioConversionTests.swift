@@ -74,6 +74,28 @@ final class AudioConversionTests: XCTestCase {
         XCTAssertFalse(text.contains("name=\"language\""))
     }
 
+    func testHighAccuracyTranscriberRequestsRomanizedHindi() throws {
+        let body = OpenAIHighAccuracyTranscriber.multipartBody(
+            wave: Data(), language: "hi", boundary: "test-boundary")
+        let text = try XCTUnwrap(String(data: body, encoding: .utf8))
+
+        XCTAssertTrue(text.contains("name=\"prompt\""))
+        XCTAssertTrue(text.contains(OpenAIHighAccuracyTranscriber.romanizedHindiPrompt))
+    }
+
+    func testDevanagariTranscriptIsConvertedToLatinLetters() {
+        let result = TranscriptScriptPolicy.latinized("यह ठीक है")
+
+        XCTAssertFalse(TranscriptScriptPolicy.containsDevanagari(result))
+        XCTAssertTrue(result.range(of: #"^[A-Za-z ]+$"#, options: .regularExpression) != nil)
+    }
+
+    func testLatinTranscriptIsUnchanged() {
+        XCTAssertEqual(
+            TranscriptScriptPolicy.latinized("Yeh theek hai"),
+            "Yeh theek hai")
+    }
+
     func testSilentAudioCannotBecomeAHallucinatedTranscript() {
         let evidence = AudioSignalEvidence.analyze(pcm16: Data(repeating: 0, count: 48_000))
 

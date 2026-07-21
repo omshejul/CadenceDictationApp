@@ -25,7 +25,7 @@ actor DictationCoordinator {
     private var stopRequestedDuringStart: SessionID?
 
     private(set) var state: DictationState = .idle
-    var partialTranscript: String { transcript.preview }
+    var partialTranscript: String { TranscriptScriptPolicy.latinized(transcript.preview) }
     var recordingMetrics: RecordingMetrics {
         RecordingMetrics(chunks: audioChunkCount, bytes: audioByteCount)
     }
@@ -247,7 +247,7 @@ actor DictationCoordinator {
 
     private func finalize(id: SessionID) async {
         guard completedSessionID != id, var session, session.id == id else { return }
-        let raw = transcript.final.trimmed
+        let raw = TranscriptScriptPolicy.latinized(transcript.final.trimmed)
         guard !raw.isEmpty else {
             await finishEmptySession(id: id)
             return
@@ -271,20 +271,20 @@ actor DictationCoordinator {
             cleaned = CleanupResult(text: raw, usedFallback: true, promptVersion: "local-fallback")
         }
 
-        state = .inserting(id, final: cleaned.text)
+        let finalText = TranscriptScriptPolicy.latinized(cleaned.text)
+        state = .inserting(id, final: finalText)
         let result = await inserter.insert(
             InsertionRequest(
                 insertionID: UUID(),
                 sessionID: id,
-                text: cleaned.text,
+                text: finalText,
                 originalFocus: session.focus,
                 allowsSelectionReplacement: false))
         guard completedSessionID != id else { return }
         completedSessionID = id
 
         let completedAt = Date()
-        session.complete(
-            at: completedAt, raw: raw, final: cleaned.text, insertionResult: result)
+        session.complete(at: completedAt, raw: raw, final: finalText, insertionResult: result)
         try? await history.save(session.record)
         try? await history.enforceRetention(now: completedAt)
 

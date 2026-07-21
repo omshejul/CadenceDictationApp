@@ -6,9 +6,10 @@ final class OpenAIContractTests: XCTestCase {
     func testFR004UsesContextualCleanupModelAndReasoning() {
         XCTAssertEqual(OpenAIResponsesCleaner.cleanupModel, "gpt-5.6-terra")
         XCTAssertEqual(OpenAIResponsesCleaner.cleanupReasoningEffort, "low")
-        XCTAssertEqual(PromptCatalog.cleanupVersion, "cleanup-v2")
+        XCTAssertEqual(PromptCatalog.cleanupVersion, "cleanup-v3")
         XCTAssertTrue(PromptCatalog.cleanup.contains("Correct probable homophones"))
         XCTAssertTrue(PromptCatalog.cleanup.contains("Nearby text may disambiguate vocabulary and intent"))
+        XCTAssertTrue(PromptCatalog.cleanup.contains("Romanized Hindi"))
     }
 
     func testFR003UsesRealtimeTranscriptionIntentAndModelInTheirRequiredPositions() {
