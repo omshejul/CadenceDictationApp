@@ -24,7 +24,6 @@ struct CapsuleView: View {
                 }
             }
             .background(.ultraThinMaterial, in: Capsule())
-            .shadow(color: .black.opacity(0.2), radius: 10, y: 4)
             .contentShape(Capsule())
             .animation(.smooth(duration: 0.2, extraBounce: 0), value: displayText)
         }
