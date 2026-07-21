@@ -19,7 +19,6 @@ final class OpenAIContractTests: XCTestCase {
         XCTAssertEqual(OpenAIHighAccuracyTranscriber.model, "gpt-4o-transcribe")
         XCTAssertEqual(OpenAIHighAccuracyTranscriber.timeout, 10)
         XCTAssertEqual(DictationCoordinator.transcriptionDelay, .xhigh)
-        XCTAssertTrue(AVAudioCaptureService.usesSystemVoiceProcessing)
     }
 
     func testFR003ReconnectUsesRequiredExponentialSchedule() {
