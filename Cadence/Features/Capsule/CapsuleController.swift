@@ -11,7 +11,10 @@ final class CapsuleController: NSObject {
     init(model: AppModel) {
         panel = NSPanel(
             contentRect: NSRect(
-                x: 0, y: 0, width: CapsuleContentLayout.panelWidth, height: 30),
+                x: 0,
+                y: 0,
+                width: CapsuleContentLayout.minimumPanelWidth,
+                height: 30),
             styleMask: [.nonactivatingPanel, .borderless],
             backing: .buffered,
             defer: false)
@@ -64,7 +67,9 @@ final class CapsuleController: NSObject {
     private func resize(to measuredSize: CGSize) {
         guard measuredSize.width > 0, measuredSize.height > 0 else { return }
         let size = CGSize(
-            width: CapsuleContentLayout.panelWidth,
+            width: min(
+                CapsuleContentLayout.maximumPanelWidth,
+                max(CapsuleContentLayout.minimumPanelWidth, ceil(measuredSize.width))),
             height: max(30, ceil(measuredSize.height)))
         guard panel.contentLayoutRect.size != size else { return }
         guard let screenFrame = anchorScreenFrame ?? currentScreenFrame else { return }
