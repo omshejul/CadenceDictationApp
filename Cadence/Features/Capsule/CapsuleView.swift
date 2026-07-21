@@ -9,7 +9,8 @@ struct CapsuleView: View {
             if let microphone = model.activeMicrophoneName {
                 Label(microphone, systemImage: "mic.fill")
                     .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.95), radius: 2, x: 0, y: 1)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
             }
