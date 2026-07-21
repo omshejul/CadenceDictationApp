@@ -5,6 +5,7 @@ struct SettingsView: View {
     @State private var replacementKey = ""
     @State private var keyStatus = ""
     @State private var showRetentionConfirmation = false
+    @State private var showHistoryDeletionConfirmation = false
     @State private var pendingRetention = RetentionPolicy.keep
 
     var body: some View {
@@ -62,6 +63,9 @@ struct SettingsView: View {
                         Text("Delete after 24 hours").tag(RetentionPolicy.twentyFourHours)
                         Text("Don't keep").tag(RetentionPolicy.never)
                     }
+                    Button("Delete History and API Usage", role: .destructive) {
+                        showHistoryDeletionConfirmation = true
+                    }
                 }
 
                 Section("Permissions") {
@@ -81,6 +85,14 @@ struct SettingsView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Existing transcript content outside the new retention window will be deleted.")
+        }
+        .alert("Delete history and API usage?", isPresented: $showHistoryDeletionConfirmation) {
+            Button("Delete", role: .destructive) { model.deleteAllHistoryAndUsage() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(
+                "This permanently deletes transcript history and resets the API cost total. Recovery is kept."
+            )
         }
     }
 

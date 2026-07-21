@@ -136,6 +136,8 @@ final class SQLiteHistoryStore: @unchecked Sendable, HistoryPersisting, Recovery
         try step(statement)
     }
 
+    func deleteAll() async throws { try execute("DELETE FROM sessions") }
+
     func enforceRetention(now: Date) async throws {
         let cutoff: Date?
         switch retentionPolicy {

@@ -30,6 +30,7 @@ actor MemoryHistoryStore: HistoryPersisting {
     }
 
     func delete(id: UUID) async throws { sessions.removeAll { $0.id == id } }
+    func deleteAll() async throws { sessions.removeAll() }
     func enforceRetention(now: Date) async throws {
         switch retentionPolicy {
         case .keep: break

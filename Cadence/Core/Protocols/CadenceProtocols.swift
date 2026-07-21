@@ -36,12 +36,14 @@ protocol CredentialStoring: Sendable {
 protocol APICostRecording: Sendable {
     func record(_ record: APICostRecord) async
     func summary() async -> APICostSummary
+    func reset() async
 }
 
 protocol HistoryPersisting: Sendable {
     func save(_ session: DictationSession) async throws
     func search(_ query: HistoryQuery) async throws -> [DictationSession]
     func delete(id: UUID) async throws
+    func deleteAll() async throws
     func enforceRetention(now: Date) async throws
 }
 

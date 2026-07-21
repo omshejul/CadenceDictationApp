@@ -28,9 +28,15 @@ actor APICostLedger: APICostRecording {
     }
 
     func summary() -> APICostSummary { state }
+
+    func reset() {
+        state = .zero
+        defaults.removeObject(forKey: Self.key)
+    }
 }
 
 actor NullAPICostRecorder: APICostRecording {
     func record(_: APICostRecord) {}
     func summary() -> APICostSummary { .zero }
+    func reset() {}
 }

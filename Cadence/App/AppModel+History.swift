@@ -13,6 +13,19 @@ extension AppModel {
         }
     }
 
+    func deleteAllHistoryAndUsage() {
+        Task {
+            do {
+                try await historyStore.deleteAll()
+                await apiCostLedger.reset()
+                await refreshAll()
+                statusMessage = "History and API usage deleted."
+            } catch {
+                statusMessage = "Could not delete history."
+            }
+        }
+    }
+
     func dismissRecovery(_ item: RecoveryItem) {
         Task {
             try? await recoveryStore.remove(id: item.id)

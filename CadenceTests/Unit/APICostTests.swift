@@ -92,6 +92,10 @@ final class APICostTests: XCTestCase {
         XCTAssertEqual(summary.totalPicodollars, 3_755_000_000)
         XCTAssertEqual(summary.callCount, 2)
         XCTAssertEqual(summary.formattedUSD, "$0.00")
+
+        await reloaded.reset()
+        let resetSummary = await reloaded.summary()
+        XCTAssertEqual(resetSummary, .zero)
         try XCTUnwrap(UserDefaults(suiteName: suite)).removePersistentDomain(forName: suite)
     }
 }

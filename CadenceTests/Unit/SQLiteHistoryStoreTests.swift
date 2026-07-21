@@ -4,6 +4,17 @@ import XCTest
 @testable import Cadence
 
 final class SQLiteHistoryStoreTests: XCTestCase {
+    func testDeleteAllRemovesEveryHistorySession() async throws {
+        let store = try makeStore()
+        try await store.save(fixture(text: "one", date: Date()))
+        try await store.save(fixture(text: "two", date: Date().addingTimeInterval(1)))
+
+        try await store.deleteAll()
+
+        let remaining = try await store.search(.recent)
+        XCTAssertTrue(remaining.isEmpty)
+    }
+
     func testFR013PersistsSearchesAndDeletesHistory() async throws {
         let store = try makeStore()
         let session = fixture(text: "A recoverable thought", date: Date())
