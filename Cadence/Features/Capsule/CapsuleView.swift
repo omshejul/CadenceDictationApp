@@ -23,8 +23,17 @@ struct CapsuleView: View {
                         .frame(width: CapsuleContentLayout.iconWidth)
                 }
             }
-            .background(CadenceTheme.capsuleSurface, in: Capsule())
-            .overlay(Capsule().strokeBorder(color.opacity(0.35)))
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay {
+                Capsule()
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [.white.opacity(0.7), color.opacity(0.28)],
+                            startPoint: .top,
+                            endPoint: .bottom),
+                        lineWidth: 1)
+            }
+            .shadow(color: .black.opacity(0.2), radius: 10, y: 4)
             .contentShape(Capsule())
             .animation(.smooth(duration: 0.2, extraBounce: 0), value: displayText)
         }

@@ -9,7 +9,6 @@ enum CadenceTheme {
     static let windowSurface = Color.white
     static let sidebarSurface = Color.black.opacity(0.035)
     static let controlSurface = Color.black.opacity(0.055)
-    static let capsuleSurface = Color.white
     static let hairline = Color.black.opacity(0.11)
 }
 
