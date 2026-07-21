@@ -44,6 +44,7 @@ protocol HistoryPersisting: Sendable {
     func search(_ query: HistoryQuery) async throws -> [DictationSession]
     func delete(id: UUID) async throws
     func deleteAll() async throws
+    func setRetentionPolicy(_ policy: RetentionPolicy) async throws
     func enforceRetention(now: Date) async throws
 }
 

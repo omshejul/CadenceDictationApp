@@ -30,4 +30,37 @@ enum DictationState: Equatable, Sendable {
         default: false
         }
     }
+
+    var isListening: Bool {
+        if case .listening = self { true } else { false }
+    }
+
+    var isTerminal: Bool {
+        switch self {
+        case .noSpeech, .succeeded, .recoverableFailure, .fatalFailure: true
+        default: false
+        }
+    }
+
+    var statusText: String {
+        switch self {
+        case .idle: "Ready"
+        case .preparing: "Starting microphone"
+        case .listening: "Listening"
+        case .committing: "Finishing transcript"
+        case .recovering: "Recovering speech"
+        case .cleaning: "Cleaning up"
+        case .inserting: "Inserting"
+        case .noSpeech: "No speech detected"
+        case .succeeded(_, let count): "Inserted \(count) words"
+        case .recoverableFailure(_, let reason):
+            switch reason {
+            case .accessibilityDenied: "Allow Accessibility access to paste automatically"
+            case .focusChanged: "The target app changed · text copied"
+            case .insertionUnconfirmed: "Could not confirm paste · text copied"
+            default: "Your words are safe in Recovery"
+            }
+        case .fatalFailure(_, let error): "\(error.code): \(error.recoverySuggestion)"
+        }
+    }
 }

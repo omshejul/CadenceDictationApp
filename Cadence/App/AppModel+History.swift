@@ -65,13 +65,7 @@ extension AppModel {
         retentionPolicy = policy
         UserDefaults.standard.set(policy.rawValue, forKey: "retentionPolicy")
         Task {
-            if let store = historyStore as? SQLiteHistoryStore {
-                try? await store.setRetentionPolicy(policy)
-            } else if let store = historyStore as? MemoryHistoryStore {
-                try? await store.setRetentionPolicy(policy)
-            } else {
-                try? await historyStore.enforceRetention(now: Date())
-            }
+            try? await historyStore.setRetentionPolicy(policy)
             await refreshAll()
         }
     }
