@@ -42,7 +42,7 @@ enum CleanupMode: String, CaseIterable, Codable, Sendable {
 }
 
 enum TranscriptionDelay: String, CaseIterable, Codable, Sendable {
-    case low, medium, high
+    case low, medium, high, xhigh
 }
 
 struct TranscriptionConfiguration: Equatable, Sendable {

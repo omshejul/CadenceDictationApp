@@ -5,35 +5,36 @@ actor OpenAIRealtimeTranscriber: Transcribing {
     private let continuation: AsyncThrowingStream<TranscriptionEvent, Error>.Continuation
     private let credentialStore: any CredentialStoring
     private let urlSession: URLSession
-    private let noisySpeechFallback: NoisySpeechFallbackTranscriber
+    private let highAccuracyTranscriber: OpenAIHighAccuracyTranscriber
     private var socket: URLSessionWebSocketTask?
     private var connectionTask: Task<Void, Never>?
     private var receiveTask: Task<Void, Never>?
     private var reconnectTask: Task<Void, Never>?
-    private var fallbackTask: Task<Void, Never>?
+    private var highAccuracyTask: Task<Void, Never>?
     private var configuration: TranscriptionConfiguration?
     private var didCommit = false
-    private var hasFinal = false
     private var bufferedChunks: [AudioChunk] = []
     private var sentChunkCount = 0
     private var isReady = false
     private var connectionError: CadenceError?
     private var isReconnecting = false
     private var deliveredFinal = false
-    private var fallbackItemID: String?
+    private var realtimeCandidate: (itemID: String, text: String)?
+    private var realtimeFinished = false
+    private var highAccuracyFailure: CadenceError?
 
     static let reconnectDelays: [Duration] = [
         .milliseconds(500), .seconds(1), .seconds(2), .seconds(4),
     ]
     static let connectionIntent = "transcription"
     static let transcriptionModel = "gpt-realtime-whisper"
+    static let finalTranscriptionModel = OpenAIHighAccuracyTranscriber.model
     static let noiseReductionType = "far_field"
-    static let noisySpeechFallbackDelay: Duration = .seconds(1)
 
     init(credentialStore: any CredentialStoring, urlSession: URLSession = .shared) {
         self.credentialStore = credentialStore
         self.urlSession = urlSession
-        noisySpeechFallback = NoisySpeechFallbackTranscriber(
+        highAccuracyTranscriber = OpenAIHighAccuracyTranscriber(
             credentialStore: credentialStore, session: urlSession)
         let stream = AsyncThrowingStream<TranscriptionEvent, Error>.makeStream()
         events = stream.stream
@@ -44,11 +45,12 @@ actor OpenAIRealtimeTranscriber: Transcribing {
         await cancel()
         self.configuration = configuration
         didCommit = false
-        hasFinal = false
         deliveredFinal = false
-        fallbackItemID = nil
-        fallbackTask?.cancel()
-        fallbackTask = nil
+        realtimeCandidate = nil
+        realtimeFinished = false
+        highAccuracyFailure = nil
+        highAccuracyTask?.cancel()
+        highAccuracyTask = nil
         bufferedChunks.removeAll(keepingCapacity: true)
         sentChunkCount = 0
         isReady = false
@@ -77,13 +79,20 @@ actor OpenAIRealtimeTranscriber: Transcribing {
         guard bufferedChunks.contains(where: { !$0.pcm16.isEmpty }) else {
             throw CadenceError.cancelled
         }
-        if let connectionTask { await connectionTask.value }
-        if let connectionError { throw connectionError }
-        if let reconnectTask { await reconnectTask.value }
-        guard socket != nil, isReady else { throw CadenceError.offline }
         didCommit = true
-        try await send(EventType(type: "input_audio_buffer.commit"))
-        scheduleNoisySpeechFallback(after: Self.noisySpeechFallbackDelay)
+        startHighAccuracyTranscription()
+
+        guard connectionError == nil, socket != nil, isReady else {
+            connectionTask?.cancel()
+            connectionTask = nil
+            recordRealtimeFailure(connectionError ?? .offline)
+            return
+        }
+        do {
+            try await send(EventType(type: "input_audio_buffer.commit"))
+        } catch {
+            recordRealtimeFailure(.offline)
+        }
     }
 
     func cancel() async {
@@ -93,20 +102,21 @@ actor OpenAIRealtimeTranscriber: Transcribing {
         receiveTask = nil
         reconnectTask?.cancel()
         reconnectTask = nil
-        fallbackTask?.cancel()
-        fallbackTask = nil
+        highAccuracyTask?.cancel()
+        highAccuracyTask = nil
         socket?.cancel(with: .normalClosure, reason: nil)
         socket = nil
         configuration = nil
         didCommit = false
-        hasFinal = false
         bufferedChunks.removeAll(keepingCapacity: false)
         sentChunkCount = 0
         isReady = false
         connectionError = nil
         isReconnecting = false
         deliveredFinal = false
-        fallbackItemID = nil
+        realtimeCandidate = nil
+        realtimeFinished = false
+        highAccuracyFailure = nil
     }
 
     private func openInitialConnection(_ configuration: TranscriptionConfiguration) async {
@@ -116,11 +126,11 @@ actor OpenAIRealtimeTranscriber: Transcribing {
             return
         } catch let error as CadenceError {
             connectionError = error
-            continuation.yield(.failed(configuration.sessionID, error))
+            if didCommit { recordRealtimeFailure(error) }
         } catch {
             let failure = CadenceError.providerUnavailable
             connectionError = failure
-            continuation.yield(.failed(configuration.sessionID, failure))
+            if didCommit { recordRealtimeFailure(failure) }
         }
     }
 
@@ -147,6 +157,7 @@ actor OpenAIRealtimeTranscriber: Transcribing {
         }
         try await flushBufferedAudio()
         isReady = true
+        connectionError = nil
         continuation.yield(.connected(configuration.sessionID))
         receiveTask = Task { [weak self] in await self?.receiveLoop() }
     }
@@ -206,22 +217,15 @@ actor OpenAIRealtimeTranscriber: Transcribing {
                     switch event {
                     case .final(_, let itemID, let text):
                         guard !deliveredFinal else { continue }
-                        if text.trimmed.isEmpty {
-                            fallbackItemID = itemID
-                            fallbackTask?.cancel()
-                            fallbackTask = nil
-                            scheduleNoisySpeechFallback(after: .zero)
-                        } else {
-                            hasFinal = true
-                            deliveredFinal = true
-                            fallbackTask?.cancel()
-                            fallbackTask = nil
-                            continuation.yield(event)
+                        realtimeFinished = true
+                        if !text.trimmed.isEmpty {
+                            realtimeCandidate = (itemID, text.trimmed)
                         }
+                        deliverRealtimeCandidateIfAccuracyFailed()
                     case .failed where didCommit:
-                        fallbackTask?.cancel()
-                        fallbackTask = nil
-                        scheduleNoisySpeechFallback(after: .zero)
+                        if case .failed(_, let error) = event {
+                            recordRealtimeFailure(error)
+                        }
                     default:
                         continuation.yield(event)
                     }
@@ -230,64 +234,91 @@ actor OpenAIRealtimeTranscriber: Transcribing {
         } catch {
             guard !Task.isCancelled else { return }
             if didCommit, !deliveredFinal {
-                fallbackTask?.cancel()
-                fallbackTask = nil
-                scheduleNoisySpeechFallback(after: .zero)
+                recordRealtimeFailure(.offline)
                 return
             }
             beginReconnectIfAllowed()
         }
     }
 
-    private func scheduleNoisySpeechFallback(after delay: Duration) {
-        guard fallbackTask == nil, !deliveredFinal, didCommit, configuration != nil else { return }
-        fallbackTask = Task { [weak self] in
-            do {
-                try await Task.sleep(for: delay)
-            } catch {
-                return
-            }
-            await self?.runNoisySpeechFallback()
+    private func startHighAccuracyTranscription() {
+        guard highAccuracyTask == nil, !deliveredFinal, didCommit, let configuration else { return }
+        let chunks = bufferedChunks
+        continuation.yield(.recovering(configuration.sessionID))
+        highAccuracyTask = Task { [weak self] in
+            await self?.runHighAccuracyTranscription(chunks: chunks, configuration: configuration)
         }
     }
 
-    private func runNoisySpeechFallback() async {
-        guard !deliveredFinal, didCommit, let configuration else { return }
-        let chunks = bufferedChunks
-        let itemID = fallbackItemID ?? "noisy-speech-fallback"
-        continuation.yield(.recovering(configuration.sessionID))
+    private func runHighAccuracyTranscription(
+        chunks: [AudioChunk], configuration: TranscriptionConfiguration
+    ) async {
         do {
-            let text = try await noisySpeechFallback.transcribe(
+            let text = try await highAccuracyTranscriber.transcribe(
                 chunks: chunks, language: configuration.language)
             guard
                 !Task.isCancelled, !deliveredFinal,
                 self.configuration?.sessionID == configuration.sessionID
             else { return }
-            hasFinal = true
-            deliveredFinal = true
-            fallbackTask = nil
-            continuation.yield(.final(configuration.sessionID, itemID: itemID, text: text))
+            guard !text.trimmed.isEmpty else {
+                highAccuracyFailed(.transcriptionFailed(code: "ACCURACY-EMPTY"), configuration: configuration)
+                return
+            }
+            deliverFinal(
+                configuration: configuration,
+                itemID: realtimeCandidate?.itemID ?? "high-accuracy-final",
+                text: text.trimmed)
         } catch let error as CadenceError {
-            failFallback(error, configuration: configuration)
+            highAccuracyFailed(error, configuration: configuration)
         } catch {
-            failFallback(.providerUnavailable, configuration: configuration)
+            highAccuracyFailed(.providerUnavailable, configuration: configuration)
         }
     }
 
-    private func failFallback(
+    private func highAccuracyFailed(
         _ error: CadenceError, configuration: TranscriptionConfiguration
     ) {
         guard
             !Task.isCancelled, !deliveredFinal,
             self.configuration?.sessionID == configuration.sessionID
         else { return }
+        highAccuracyTask = nil
+        highAccuracyFailure = error
+        deliverRealtimeCandidateIfAccuracyFailed()
+    }
+
+    private func recordRealtimeFailure(_ error: CadenceError) {
+        realtimeFinished = true
+        connectionError = error
+        deliverRealtimeCandidateIfAccuracyFailed()
+    }
+
+    private func deliverRealtimeCandidateIfAccuracyFailed() {
+        guard
+            !deliveredFinal, realtimeFinished, let error = highAccuracyFailure,
+            let configuration
+        else { return }
+        if let realtimeCandidate {
+            deliverFinal(
+                configuration: configuration, itemID: realtimeCandidate.itemID,
+                text: realtimeCandidate.text)
+        } else {
+            deliveredFinal = true
+            continuation.yield(.failed(configuration.sessionID, error))
+        }
+    }
+
+    private func deliverFinal(
+        configuration: TranscriptionConfiguration, itemID: String, text: String
+    ) {
+        guard !deliveredFinal, self.configuration?.sessionID == configuration.sessionID else { return }
         deliveredFinal = true
-        fallbackTask = nil
-        continuation.yield(.failed(configuration.sessionID, error))
+        highAccuracyTask = nil
+        continuation.yield(.final(configuration.sessionID, itemID: itemID, text: text))
     }
 
     private func beginReconnectIfAllowed() {
-        guard !didCommit, !hasFinal, !isReconnecting, let configuration else {
+        guard !didCommit, !isReconnecting, let configuration else {
             if let sessionID = configuration?.sessionID {
                 continuation.yield(.failed(sessionID, .transcriptionFailed(code: "SOCKET")))
             }
@@ -303,7 +334,7 @@ actor OpenAIRealtimeTranscriber: Transcribing {
         for delay in Self.reconnectDelays {
             do {
                 try await Task.sleep(for: delay)
-                guard !Task.isCancelled, !didCommit, !hasFinal else { return }
+                guard !Task.isCancelled, !didCommit else { return }
                 try await connect(configuration: configuration, replayAudio: true)
                 return
             } catch is CancellationError {
@@ -312,7 +343,7 @@ actor OpenAIRealtimeTranscriber: Transcribing {
                 continue
             }
         }
-        continuation.yield(.failed(configuration.sessionID, .transcriptionFailed(code: "RECONNECT")))
+        connectionError = .transcriptionFailed(code: "RECONNECT")
     }
 
     static func parseEvent(_ data: Data, sessionID: SessionID) -> TranscriptionEvent? {

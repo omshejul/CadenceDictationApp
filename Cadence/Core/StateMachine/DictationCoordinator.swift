@@ -2,6 +2,7 @@ import Foundation
 
 actor DictationCoordinator {
     static let commitFinalTimeout: Duration = .seconds(25)
+    static let transcriptionDelay = TranscriptionDelay.xhigh
 
     private let audio: any AudioCapturing
     private let transcriber: any Transcribing
@@ -72,7 +73,7 @@ actor DictationCoordinator {
         do {
             try await transcriber.startSession(
                 configuration: TranscriptionConfiguration(
-                    sessionID: id, language: language, delay: .medium))
+                    sessionID: id, language: language, delay: Self.transcriptionDelay))
             try await audio.start(sessionID: id, deviceID: deviceID)
             guard case .preparing(let current) = state, current == id else {
                 await audio.stop()

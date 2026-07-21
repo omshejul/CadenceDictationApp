@@ -48,11 +48,11 @@ Cadence will compete on trust and reliability rather than feature count alone: n
 
 ### 2.3 OpenAI platform fit
 
-OpenAI's current Realtime transcription API streams transcript deltas as audio arrives. The official guidance identifies `gpt-realtime-whisper` as the low-latency live transcription path and recommends validating latency and accuracy against representative microphones, accents, noise, domain vocabulary, and languages ([Realtime transcription guide](https://developers.openai.com/api/docs/guides/realtime-transcription)).
+OpenAI's current Realtime transcription API streams transcript deltas as audio arrives. The official guidance identifies `gpt-realtime-whisper` as the low-latency live transcription path and `gpt-4o-transcribe` as the higher-accuracy request-response path, and recommends validating both against representative microphones, accents, noise, domain vocabulary, and languages ([Realtime transcription guide](https://developers.openai.com/api/docs/guides/realtime-transcription)).
 
 Cadence will use:
 
-- `gpt-realtime-whisper` as the initial streaming transcription model.
+- `gpt-realtime-whisper` for provisional streaming text and `gpt-4o-transcribe` for the authoritative final transcript.
 - A configurable low-latency OpenAI text model for semantic-preserving cleanup and transforms.
 - The user's own API key for the first production release (BYOK).
 - A provider abstraction so model names and endpoint details can change without altering product behavior.
@@ -550,9 +550,9 @@ Apple documents `AXUIElement` as the API through which assistive applications co
 ```mermaid
 flowchart LR
     A["Global shortcut"] --> B["Capture microphone audio"]
-    B --> C["OpenAI Realtime transcription"]
+    B --> C["OpenAI Realtime preview"]
     C --> D["Partial transcript UI"]
-    C --> E["Final raw transcript"]
+    B --> E["OpenAI high-accuracy final"]
     E --> F["Dictionary and protected tokens"]
     F --> G["Semantic-preserving cleanup"]
     G --> H["App-aware boundary formatting"]

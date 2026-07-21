@@ -14,10 +14,11 @@ final class OpenAIContractTests: XCTestCase {
     func testFR003UsesRealtimeTranscriptionIntentAndModelInTheirRequiredPositions() {
         XCTAssertEqual(OpenAIRealtimeTranscriber.connectionIntent, "transcription")
         XCTAssertEqual(OpenAIRealtimeTranscriber.transcriptionModel, "gpt-realtime-whisper")
+        XCTAssertEqual(OpenAIRealtimeTranscriber.finalTranscriptionModel, "gpt-4o-transcribe")
         XCTAssertEqual(OpenAIRealtimeTranscriber.noiseReductionType, "far_field")
-        XCTAssertEqual(NoisySpeechFallbackTranscriber.model, "gpt-4o-transcribe")
-        XCTAssertEqual(OpenAIRealtimeTranscriber.noisySpeechFallbackDelay, .seconds(1))
-        XCTAssertEqual(NoisySpeechFallbackTranscriber.timeout, 10)
+        XCTAssertEqual(OpenAIHighAccuracyTranscriber.model, "gpt-4o-transcribe")
+        XCTAssertEqual(OpenAIHighAccuracyTranscriber.timeout, 10)
+        XCTAssertEqual(DictationCoordinator.transcriptionDelay, .xhigh)
         XCTAssertTrue(AVAudioCaptureService.usesSystemVoiceProcessing)
     }
 

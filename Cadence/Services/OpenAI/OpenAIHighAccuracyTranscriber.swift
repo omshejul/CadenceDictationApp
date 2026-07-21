@@ -1,10 +1,9 @@
 import Foundation
 
-struct NoisySpeechFallbackTranscriber: Sendable {
+struct OpenAIHighAccuracyTranscriber: Sendable {
     static let model = "gpt-4o-transcribe"
     static let timeout: TimeInterval = 10
-    static let foregroundPrompt =
-        "Transcribe the closest foreground speaker. Ignore distant background conversations and café noise."
+    static let temperature = "0"
 
     private let credentialStore: any CredentialStoring
     private let session: URLSession
@@ -52,7 +51,7 @@ struct NoisySpeechFallbackTranscriber: Sendable {
         case 500...599:
             throw CadenceError.providerUnavailable
         default:
-            throw CadenceError.transcriptionFailed(code: "FALLBACK-HTTP-\(http.statusCode)")
+            throw CadenceError.transcriptionFailed(code: "ACCURACY-HTTP-\(http.statusCode)")
         }
     }
 
@@ -78,9 +77,10 @@ struct NoisySpeechFallbackTranscriber: Sendable {
     static func multipartBody(wave: Data, language: String, boundary: String) -> Data {
         var body = Data()
         body.appendFormField(name: "model", value: model, boundary: boundary)
+        body.appendFormField(name: "response_format", value: "json", boundary: boundary)
+        body.appendFormField(name: "temperature", value: temperature, boundary: boundary)
         if language != "auto" {
             body.appendFormField(name: "language", value: language, boundary: boundary)
-            body.appendFormField(name: "prompt", value: foregroundPrompt, boundary: boundary)
         }
         body.append(contentsOf: Data("--\(boundary)\r\n".utf8))
         body.append(
@@ -93,7 +93,7 @@ struct NoisySpeechFallbackTranscriber: Sendable {
     }
 }
 
-extension NoisySpeechFallbackTranscriber {
+extension OpenAIHighAccuracyTranscriber {
     fileprivate struct Response: Decodable { let text: String }
 }
 

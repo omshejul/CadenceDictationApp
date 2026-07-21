@@ -1,18 +1,18 @@
 # Cadence build status
 
-Last updated: 2026-07-20
+Last updated: 2026-07-21
 
 ## Current milestone
 
 Status: **focused local dictation alpha with live OpenAI verification; optional product layers are intentionally removed**.
 
-Cadence is a native Swift 6 macOS 14.4+ menu-bar application with a working capture → Realtime transcription → semantic cleanup → context-aware insertion → history/recovery pipeline. It builds under strict concurrency, launches as a menu-bar agent with a non-activating capsule and Hub, and packages as a verified arm64+x86_64 local archive.
+Cadence is a native Swift 6 macOS 14.4+ menu-bar application with a working capture → streaming preview → high-accuracy final transcription → semantic cleanup → context-aware insertion → history/recovery pipeline. It builds under strict concurrency, launches as a menu-bar agent with a non-activating capsule and Hub, and packages as a verified arm64+x86_64 local archive.
 
 ## Implemented
 
 - Global Fn or Control+Option push-to-talk, VoiceOver conflict handling, and cancellation.
-- Real Core Audio input enumeration and selection, AVAudioEngine capture, Bluetooth-safe voice-processing selection and teardown, 24 kHz mono PCM conversion, Realtime far-field noise reduction, high-accuracy noisy-speech retry, and metering.
-- OpenAI Realtime transcription using the verified `intent=transcription` WebSocket connection with nested `gpt-realtime-whisper`, partial/final ordering, commit timeout, bounded reconnect/backoff, buffered replay, and stale-session/duplicate protection.
+- Real Core Audio input enumeration and selection, AVAudioEngine capture, Bluetooth-safe voice-processing selection and teardown, 24 kHz mono PCM conversion, Realtime far-field noise reduction, and metering.
+- OpenAI Realtime preview using the verified `intent=transcription` WebSocket connection with `gpt-realtime-whisper` at `xhigh`, plus an immediate `gpt-4o-transcribe` final request on release. The higher-accuracy batch result wins, while Realtime remains a failure fallback; ordering, commit timeout, reconnect/backoff, buffered replay, and duplicate protection remain bounded.
 - Responses formatting using `gpt-5.6-terra` with reasoning effort `low`, contextual ASR-error repair, retryable HTTP handling, protected entities, semantic validation, literal fallback, three cleanup modes, and app context bounds.
 - Accessibility context and insertion with permission preflight, secure-field blocking, focus revalidation, system-level paste delivery for web/Electron editors, observable native-app verification, clipboard restoration, encrypted recovery, retry/copy, and last-20/24-hour limits.
 - Onboarding for microphone, Accessibility, key validation, shortcut choice and practice; Keychain credential replace/remove cancels active provider work.
@@ -24,8 +24,8 @@ Cadence is a native Swift 6 macOS 14.4+ menu-bar application with a working capt
 ## Verification completed
 
 - `make lint`: passes, including swift-format and secret checks.
-- `make test-fast`: 56 deterministic unit, integration and protocol-contract tests pass with two intentionally gated live-microphone checks skipped and no failures. Coverage includes state transitions, out-of-order provider events, Realtime endpoint/model placement, reconnect schedule, retry timing, semantic fallback, Bluetooth-safe capture routing, generated 48 kHz stereo → 24 kHz mono conversion, Accessibility insertion, insertion adapters, shortcut state, capsule placement, SQLite migration/FTS/retention/encryption, diagnostics, history usage, and the complete fake pipeline.
-- `make test-live`: the authorized Cadence test host captures the real selected microphone and produces 24 kHz mono PCM; OpenAI Responses returns HTTP 200 from `gpt-5.6-terra`; OpenAI Realtime accepts synthetic 24 kHz PCM and returns a completed `gpt-realtime-whisper` transcript.
+- `make test-fast`: 57 deterministic unit, integration and protocol-contract tests pass with two intentionally gated live-microphone checks skipped and no failures. Coverage includes state transitions, out-of-order provider events, Realtime preview and authoritative-final model placement, reconnect schedule, retry timing, semantic fallback, Bluetooth-safe capture routing, generated 48 kHz stereo → 24 kHz mono conversion, Accessibility insertion, insertion adapters, shortcut state, capsule placement, SQLite migration/FTS/retention/encryption, diagnostics, history usage, and the complete fake pipeline.
+- `make test-live`: the authorized Cadence test host captures the real selected microphone and produces 24 kHz mono PCM; OpenAI Responses returns HTTP 200 from `gpt-5.6-terra`; OpenAI Realtime accepts synthetic 24 kHz PCM and returns a completed `gpt-realtime-whisper` preview; the Audio API returns the authoritative `gpt-4o-transcribe` final.
 - `make build`: passes with Swift 6 strict concurrency and warnings as errors.
 - `make package`: builds Release, verifies both arm64 and x86_64 slices, and creates `build/Cadence-local.zip`.
 - Local performance tests retain the FTS history and capsule-placement budgets; release packaging performance remains to be remeasured after simplification.

@@ -210,7 +210,7 @@ final class DictationCoordinatorTests: XCTestCase {
         await coordinator.cancel()
     }
 
-    func testNoisySpeechFallbackIsVisibleWhileRecoveryRuns() async {
+    func testHighAccuracyFinalizationIsVisibleWhileItRuns() async {
         let transcriber = RecoveringTranscriber()
         let coordinator = DictationCoordinator(
             audio: FakeAudio(), transcriber: transcriber, cleaner: FakeCleaner(),
@@ -224,7 +224,7 @@ final class DictationCoordinatorTests: XCTestCase {
             try? await Task.sleep(for: .milliseconds(2))
         }
         guard case .recovering = await coordinator.state else {
-            return XCTFail("Expected visible noisy-speech recovery state")
+            return XCTFail("Expected visible high-accuracy finalization state")
         }
 
         await transcriber.finish(text: "recovered foreground speech")
