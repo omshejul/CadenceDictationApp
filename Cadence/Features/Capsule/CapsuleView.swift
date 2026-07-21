@@ -94,10 +94,10 @@ private struct CapsuleGlassEffect: ViewModifier {
     func body(content: Content) -> some View {
         if #available(macOS 26.0, *) {
             content.glassEffect(
-                .regular,
+                .identity,
                 in: Capsule())
         } else {
-            content.background(.thinMaterial, in: Capsule())
+            content
         }
     }
 }
