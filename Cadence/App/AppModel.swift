@@ -9,6 +9,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var recordingLog = RecordingLogStore.load()
     @Published private(set) var partialTranscript = ""
     @Published private(set) var audioLevel: Float = 0
+    @Published private(set) var activeMicrophoneName: String?
     @Published var onboardingComplete: Bool
     @Published var statusMessage = "Ready"
     @Published var selectedLanguage =
@@ -39,6 +40,7 @@ final class AppModel: ObservableObject {
     let coordinator: DictationCoordinator
     var pollTask: Task<Void, Never>?
     var levelTask: Task<Void, Never>?
+    var activeInputTask: Task<Void, Never>?
     var shortcutMonitor: GlobalShortcutMonitor?
     var lastLoggedState: DictationState?
 
@@ -75,12 +77,19 @@ final class AppModel: ObservableObject {
             recovery: recovery)
         configureShortcutMonitor()
         observeAudioLevels(audio.levels)
+        observeActiveInput(audio.activeInputs)
+        if let selectedAudioDeviceID,
+            !audioDevices.contains(where: { $0.id == selectedAudioDeviceID })
+        {
+            self.selectedAudioDeviceID = nil
+        }
         Task { await refreshAll() }
     }
 
     deinit {
         pollTask?.cancel()
         levelTask?.cancel()
+        activeInputTask?.cancel()
     }
 
     func startDictation() {
@@ -99,6 +108,7 @@ final class AppModel: ObservableObject {
             return
         }
         statusMessage = "Starting microphone"
+        activeMicrophoneName = nil
         Task {
             beginPolling()
             await coordinator.start(
@@ -188,6 +198,15 @@ final class AppModel: ObservableObject {
             for await level in levels {
                 guard !Task.isCancelled else { return }
                 self?.audioLevel = min(max(level.rms * 14, 0), 1)
+            }
+        }
+    }
+
+    private func observeActiveInput(_ inputs: AsyncStream<AudioInputDevice>) {
+        activeInputTask = Task { [weak self] in
+            for await input in inputs {
+                guard !Task.isCancelled else { return }
+                self?.activeMicrophoneName = input.name
             }
         }
     }

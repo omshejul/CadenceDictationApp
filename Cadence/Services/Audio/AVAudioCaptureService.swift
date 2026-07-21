@@ -7,8 +7,10 @@ final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
 
     let levels: AsyncStream<AudioLevel>
     let chunks: AsyncThrowingStream<AudioChunk, Error>
+    let activeInputs: AsyncStream<AudioInputDevice>
     private let levelContinuation: AsyncStream<AudioLevel>.Continuation
     private let chunkContinuation: AsyncThrowingStream<AudioChunk, Error>.Continuation
+    private let activeInputContinuation: AsyncStream<AudioInputDevice>.Continuation
     private let engine = AVAudioEngine()
     private let conversionQueue = DispatchQueue(
         label: "com.omshejul.cadence.audio-conversion", qos: .userInteractive)
@@ -21,10 +23,13 @@ final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
     init() {
         let level = AsyncStream<AudioLevel>.makeStream(bufferingPolicy: .bufferingNewest(3))
         let chunk = AsyncThrowingStream<AudioChunk, Error>.makeStream(bufferingPolicy: .bufferingNewest(40))
+        let input = AsyncStream<AudioInputDevice>.makeStream(bufferingPolicy: .bufferingNewest(1))
         levels = level.stream
         chunks = chunk.stream
+        activeInputs = input.stream
         levelContinuation = level.continuation
         chunkContinuation = chunk.continuation
+        activeInputContinuation = input.continuation
     }
 
     func start(sessionID: SessionID, deviceID: String?) async throws {
@@ -64,16 +69,18 @@ final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
         if input.isVoiceProcessingEnabled != voiceProcessing {
             try input.setVoiceProcessingEnabled(voiceProcessing)
         }
-        if let deviceID {
-            guard var numericID = AudioDeviceID(deviceID), let audioUnit = input.audioUnit,
-                AudioUnitSetProperty(
-                    audioUnit,
-                    kAudioOutputUnitProperty_CurrentDevice,
-                    kAudioUnitScope_Global,
-                    0,
-                    &numericID,
-                    UInt32(MemoryLayout<AudioDeviceID>.size)) == noErr
-            else { throw CadenceError.microphoneUnavailable }
+        if let requestedID = deviceID.flatMap(AudioDeviceID.init),
+            AudioDeviceCatalog.inputDevice(id: requestedID) != nil,
+            let audioUnit = input.audioUnit
+        {
+            var numericID = requestedID
+            _ = AudioUnitSetProperty(
+                audioUnit,
+                kAudioOutputUnitProperty_CurrentDevice,
+                kAudioUnitScope_Global,
+                0,
+                &numericID,
+                UInt32(MemoryLayout<AudioDeviceID>.size))
         }
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else {
@@ -85,6 +92,27 @@ final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
         tapInstalled = true
         engine.prepare()
         try engine.start()
+        if let activeInput = Self.activeInputDevice(audioUnit: input.audioUnit)
+            ?? AudioDeviceCatalog.defaultInputDevice()
+        {
+            activeInputContinuation.yield(activeInput)
+        }
+    }
+
+    private static func activeInputDevice(audioUnit: AudioUnit?) -> AudioInputDevice? {
+        guard let audioUnit else { return nil }
+        var id = AudioDeviceID()
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        guard
+            AudioUnitGetProperty(
+                audioUnit,
+                kAudioOutputUnitProperty_CurrentDevice,
+                kAudioUnitScope_Global,
+                0,
+                &id,
+                &size) == noErr
+        else { return nil }
+        return AudioDeviceCatalog.inputDevice(id: id)
     }
 
     private func tearDownGraph() {

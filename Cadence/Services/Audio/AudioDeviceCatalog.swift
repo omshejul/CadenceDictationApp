@@ -30,6 +30,25 @@ enum AudioDeviceCatalog {
         .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
+    static func inputDevice(id: AudioDeviceID) -> AudioInputDevice? {
+        guard hasInputStreams(id), let name = deviceName(id) else { return nil }
+        return AudioInputDevice(id: String(id), name: name)
+    }
+
+    static func defaultInputDevice() -> AudioInputDevice? {
+        var id = AudioDeviceID()
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultInputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain)
+        guard
+            AudioObjectGetPropertyData(
+                AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &id) == noErr
+        else { return nil }
+        return inputDevice(id: id)
+    }
+
     private static func hasInputStreams(_ id: AudioDeviceID) -> Bool {
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioDevicePropertyStreams,

@@ -5,18 +5,26 @@ struct CapsuleView: View {
     var onSizeChange: (CGSize) -> Void = { _ in }
 
     var body: some View {
-        CapsuleContent(text: displayText) {
-            if model.dictationState.isListening {
-                LiveWaveform(level: model.audioLevel, color: color)
-            } else {
-                Image(systemName: icon)
-                    .foregroundStyle(color)
-                    .frame(width: CapsuleContentLayout.iconWidth)
+        VStack(spacing: 5) {
+            if let microphone = model.activeMicrophoneName {
+                Label(microphone, systemImage: "mic.fill")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
+            CapsuleContent(text: displayText) {
+                if model.dictationState.isListening {
+                    LiveWaveform(level: model.audioLevel, color: color)
+                } else {
+                    Image(systemName: icon)
+                        .foregroundStyle(color)
+                        .frame(width: CapsuleContentLayout.iconWidth)
+                }
+            }
+            .background(CadenceTheme.capsuleSurface, in: Capsule())
+            .overlay(Capsule().strokeBorder(color.opacity(0.35)))
+            .contentShape(Capsule())
         }
-        .background(CadenceTheme.capsuleSurface, in: Capsule())
-        .overlay(Capsule().strokeBorder(color.opacity(0.35)))
-        .contentShape(Capsule())
         .background {
             GeometryReader { geometry in
                 Color.clear.preference(key: CapsuleSizeKey.self, value: geometry.size)
