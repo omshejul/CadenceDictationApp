@@ -66,6 +66,7 @@ final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
         sessionID: SessionID, deviceID: String?, voiceProcessing: Bool
     ) throws {
         let input = engine.inputNode
+        var activeInput = AudioDeviceCatalog.defaultInputDevice()
         if input.isVoiceProcessingEnabled != voiceProcessing {
             try input.setVoiceProcessingEnabled(voiceProcessing)
         }
@@ -74,13 +75,16 @@ final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
             let audioUnit = input.audioUnit
         {
             var numericID = requestedID
-            _ = AudioUnitSetProperty(
+            let status = AudioUnitSetProperty(
                 audioUnit,
                 kAudioOutputUnitProperty_CurrentDevice,
                 kAudioUnitScope_Global,
                 0,
                 &numericID,
                 UInt32(MemoryLayout<AudioDeviceID>.size))
+            if status == noErr {
+                activeInput = AudioDeviceCatalog.inputDevice(id: requestedID)
+            }
         }
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else {
@@ -92,27 +96,9 @@ final class AVAudioCaptureService: @unchecked Sendable, AudioCapturing {
         tapInstalled = true
         engine.prepare()
         try engine.start()
-        if let activeInput = Self.activeInputDevice(audioUnit: input.audioUnit)
-            ?? AudioDeviceCatalog.defaultInputDevice()
-        {
+        if let activeInput {
             activeInputContinuation.yield(activeInput)
         }
-    }
-
-    private static func activeInputDevice(audioUnit: AudioUnit?) -> AudioInputDevice? {
-        guard let audioUnit else { return nil }
-        var id = AudioDeviceID()
-        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
-        guard
-            AudioUnitGetProperty(
-                audioUnit,
-                kAudioOutputUnitProperty_CurrentDevice,
-                kAudioUnitScope_Global,
-                0,
-                &id,
-                &size) == noErr
-        else { return nil }
-        return AudioDeviceCatalog.inputDevice(id: id)
     }
 
     private func tearDownGraph() {
