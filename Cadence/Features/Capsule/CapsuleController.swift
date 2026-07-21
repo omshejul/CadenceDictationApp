@@ -32,7 +32,7 @@ final class CapsuleController: NSObject {
                 DispatchQueue.main.async { [weak self] in self?.resize(to: size) }
             }
             .environmentObject(model)
-            .preferredColorScheme(.light))
+            .preferredColorScheme(.dark))
         content.sizingOptions = []
         content.frame = NSRect(origin: .zero, size: panel.contentLayoutRect.size)
         content.autoresizingMask = [.width, .height]
