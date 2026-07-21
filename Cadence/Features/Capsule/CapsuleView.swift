@@ -93,9 +93,7 @@ private struct CapsuleGlassEffect: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         if #available(macOS 26.0, *) {
-            content.glassEffect(
-                .identity,
-                in: Capsule())
+            content.glassEffect()
         } else {
             content
         }
