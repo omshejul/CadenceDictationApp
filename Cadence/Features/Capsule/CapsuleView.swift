@@ -16,13 +16,14 @@ struct CapsuleView: View {
             }
             CapsuleContent(text: displayText) {
                 if model.dictationState.isListening {
-                    LiveWaveform(level: model.audioLevel, color: .primary)
+                    LiveWaveform(level: model.audioLevel)
                 } else {
                     Image(systemName: icon)
                         .foregroundStyle(color)
                         .frame(width: CapsuleContentLayout.iconWidth)
                 }
             }
+            .foregroundStyle(.primary)
             .modifier(CapsuleGlassEffect())
             .contentShape(Capsule())
             .animation(.smooth(duration: 0.2, extraBounce: 0), value: displayText)
@@ -83,7 +84,7 @@ struct CapsuleView: View {
         case .recoverableFailure: .orange
         case .fatalFailure: .red
         case .succeeded: .green
-        default: CadenceTheme.accent
+        default: .primary
         }
     }
 
@@ -193,7 +194,6 @@ struct CapsuleContentLayout: Layout {
 
 private struct LiveWaveform: View {
     let level: Float
-    let color: Color
 
     private let shape: [CGFloat] = [0.55, 0.85, 1, 0.75, 0.45]
 
@@ -201,7 +201,7 @@ private struct LiveWaveform: View {
         HStack(spacing: 2) {
             ForEach(shape.indices, id: \.self) { index in
                 Capsule()
-                    .fill(color)
+                    .fill(.foreground)
                     .frame(width: 2, height: 4 + 11 * CGFloat(level) * shape[index])
             }
         }
