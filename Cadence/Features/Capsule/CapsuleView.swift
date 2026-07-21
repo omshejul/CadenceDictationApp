@@ -113,13 +113,13 @@ struct CapsuleContent<Leading: View>: View {
 }
 
 struct CapsuleContentLayout: Layout {
-    static let maxPanelWidth: CGFloat = 460
+    static let panelWidth: CGFloat = 320
     static let iconWidth: CGFloat = 18
     static let horizontalPadding: CGFloat = 12
 
     private let spacing: CGFloat = 8
     private var maximumContentWidth: CGFloat {
-        Self.maxPanelWidth - Self.horizontalPadding * 2
+        Self.panelWidth - Self.horizontalPadding * 2
     }
 
     func sizeThatFits(
@@ -160,8 +160,7 @@ struct CapsuleContentLayout: Layout {
 
     private func measurements(for subviews: Subviews) -> Measurements {
         let leading = subviews[0].sizeThatFits(.unspecified)
-        let naturalText = subviews[1].sizeThatFits(.unspecified)
-        let contentWidth = min(maximumContentWidth, leading.width + spacing + naturalText.width)
+        let contentWidth = maximumContentWidth
         let textWidth = max(1, contentWidth - leading.width - spacing)
         let text = subviews[1].sizeThatFits(ProposedViewSize(width: textWidth, height: nil))
         return Measurements(

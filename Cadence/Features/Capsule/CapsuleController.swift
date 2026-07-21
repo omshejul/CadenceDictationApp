@@ -6,10 +6,12 @@ import SwiftUI
 final class CapsuleController: NSObject {
     private let panel: NSPanel
     private var visibility: AnyCancellable?
+    private var anchorScreenFrame: CGRect?
 
     init(model: AppModel) {
         panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 76, height: 30),
+            contentRect: NSRect(
+                x: 0, y: 0, width: CapsuleContentLayout.panelWidth, height: 30),
             styleMask: [.nonactivatingPanel, .borderless],
             backing: .buffered,
             defer: false)
@@ -40,33 +42,39 @@ final class CapsuleController: NSObject {
     }
 
     func recenter() {
-        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        guard let screenFrame = anchorScreenFrame ?? currentScreenFrame else { return }
         panel.setFrame(
             CapsuleLayout.centeredFrame(
                 panelSize: panel.frame.size,
-                screenFrame: screen.visibleFrame),
+                screenFrame: screenFrame),
             display: panel.isVisible)
     }
 
     private func show(_ visible: Bool) {
         if visible {
+            if !panel.isVisible { anchorScreenFrame = currentScreenFrame }
             recenter()
             panel.orderFrontRegardless()
         } else {
             panel.orderOut(nil)
+            anchorScreenFrame = nil
         }
     }
 
     private func resize(to measuredSize: CGSize) {
         guard measuredSize.width > 0, measuredSize.height > 0 else { return }
         let size = CGSize(
-            width: min(460, max(52, ceil(measuredSize.width))),
+            width: CapsuleContentLayout.panelWidth,
             height: max(30, ceil(measuredSize.height)))
         guard panel.contentLayoutRect.size != size else { return }
-        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        guard let screenFrame = anchorScreenFrame ?? currentScreenFrame else { return }
         panel.setFrame(
-            CapsuleLayout.centeredFrame(panelSize: size, screenFrame: screen.visibleFrame),
+            CapsuleLayout.centeredFrame(panelSize: size, screenFrame: screenFrame),
             display: panel.isVisible)
+    }
+
+    private var currentScreenFrame: CGRect? {
+        (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame
     }
 }
 

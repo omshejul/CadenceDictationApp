@@ -15,14 +15,14 @@ final class CapsuleLayoutTests: XCTestCase {
 
         XCTAssertEqual(short.height, 30)
         XCTAssertGreaterThan(long.height, short.height)
-        XCTAssertEqual(long.width, CapsuleContentLayout.maxPanelWidth)
+        XCTAssertEqual(long.width, CapsuleContentLayout.panelWidth)
     }
 
     @MainActor
-    func testCapsuleWidthStaysCompactForShortStatusText() {
+    func testCapsuleWidthStaysFixedAcrossStatusChanges() {
         let size = fittedSize(text: "Pasting…")
 
-        XCTAssertLessThan(size.width, CapsuleContentLayout.maxPanelWidth)
+        XCTAssertEqual(size.width, CapsuleContentLayout.panelWidth)
         XCTAssertEqual(size.height, 30)
     }
 
