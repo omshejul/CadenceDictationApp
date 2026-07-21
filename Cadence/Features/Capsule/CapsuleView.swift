@@ -16,7 +16,7 @@ struct CapsuleView: View {
             }
             CapsuleContent(text: displayText) {
                 if model.dictationState.isListening {
-                    LiveWaveform(level: model.audioLevel, color: color)
+                    LiveWaveform(level: model.audioLevel, color: .primary)
                 } else {
                     Image(systemName: icon)
                         .foregroundStyle(color)
@@ -24,15 +24,6 @@ struct CapsuleView: View {
                 }
             }
             .background(.ultraThinMaterial, in: Capsule())
-            .overlay {
-                Capsule()
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [.white.opacity(0.7), color.opacity(0.28)],
-                            startPoint: .top,
-                            endPoint: .bottom),
-                        lineWidth: 1)
-            }
             .shadow(color: .black.opacity(0.2), radius: 10, y: 4)
             .contentShape(Capsule())
             .animation(.smooth(duration: 0.2, extraBounce: 0), value: displayText)
