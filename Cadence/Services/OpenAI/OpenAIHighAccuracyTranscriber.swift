@@ -27,6 +27,8 @@ struct OpenAIHighAccuracyTranscriber: Sendable {
             $0.append($1.pcm16)
         }
         guard !pcm.isEmpty else { return "" }
+        let evidence = AudioSignalEvidence.analyze(pcm16: pcm)
+        guard evidence.hasAudibleSignal else { return "" }
 
         let boundary = "CadenceBoundary\(UUID().uuidString)"
         var request = URLRequest(url: endpoint)
@@ -41,7 +43,8 @@ struct OpenAIHighAccuracyTranscriber: Sendable {
         guard let http = response as? HTTPURLResponse else { throw CadenceError.offline }
         switch http.statusCode {
         case 200..<300:
-            return try JSONDecoder().decode(Response.self, from: data).text.trimmed
+            let text = try JSONDecoder().decode(Response.self, from: data).text.trimmed
+            return TranscriptEvidenceFilter.accepts(text, evidence: evidence) ? text : ""
         case 401:
             throw CadenceError.invalidCredential
         case 403:
@@ -90,6 +93,58 @@ struct OpenAIHighAccuracyTranscriber: Sendable {
         body.append(wave)
         body.append(contentsOf: Data("\r\n--\(boundary)--\r\n".utf8))
         return body
+    }
+}
+
+struct AudioSignalEvidence: Equatable, Sendable {
+    let peakDBFS: Double
+    let dynamicRangeDB: Double
+    let activeFrameCount: Int
+
+    var hasAudibleSignal: Bool { peakDBFS > -58 }
+    var hasSpeechLikeDynamics: Bool { activeFrameCount >= 4 && dynamicRangeDB >= 5 }
+
+    static func analyze(pcm16: Data, frameSamples: Int = 480) -> AudioSignalEvidence {
+        guard pcm16.count >= 2, frameSamples > 0 else {
+            return AudioSignalEvidence(peakDBFS: -96, dynamicRangeDB: 0, activeFrameCount: 0)
+        }
+        var frames: [Double] = []
+        pcm16.withUnsafeBytes { bytes in
+            let sampleCount = bytes.count / MemoryLayout<Int16>.size
+            for start in stride(from: 0, to: sampleCount, by: frameSamples) {
+                let end = min(start + frameSamples, sampleCount)
+                guard end > start else { continue }
+                var sum = 0.0
+                for index in start..<end {
+                    let sample = bytes.loadUnaligned(
+                        fromByteOffset: index * MemoryLayout<Int16>.size, as: Int16.self)
+                    let normalized = Double(Int16(littleEndian: sample)) / Double(Int16.max)
+                    sum += normalized * normalized
+                }
+                let rms = sqrt(sum / Double(end - start))
+                frames.append(max(-96, 20 * log10(max(rms, 0.000_015_85))))
+            }
+        }
+        guard !frames.isEmpty else {
+            return AudioSignalEvidence(peakDBFS: -96, dynamicRangeDB: 0, activeFrameCount: 0)
+        }
+        let sorted = frames.sorted()
+        let floor = sorted[max(0, Int(Double(sorted.count - 1) * 0.2))]
+        let high = sorted[max(0, Int(Double(sorted.count - 1) * 0.9))]
+        let threshold = max(-48, floor + 6)
+        return AudioSignalEvidence(
+            peakDBFS: sorted.last ?? -96,
+            dynamicRangeDB: max(0, high - floor),
+            activeFrameCount: frames.count { $0 >= threshold })
+    }
+}
+
+enum TranscriptEvidenceFilter {
+    static func accepts(_ transcript: String, evidence: AudioSignalEvidence) -> Bool {
+        let words = transcript.split(whereSeparator: { $0.isWhitespace || $0.isPunctuation })
+        guard !words.isEmpty, evidence.hasAudibleSignal else { return false }
+        if words.count <= 4 { return evidence.hasSpeechLikeDynamics }
+        return true
     }
 }
 

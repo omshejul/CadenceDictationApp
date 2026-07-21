@@ -261,7 +261,10 @@ actor OpenAIRealtimeTranscriber: Transcribing {
                 self.configuration?.sessionID == configuration.sessionID
             else { return }
             guard !text.trimmed.isEmpty else {
-                highAccuracyFailed(.transcriptionFailed(code: "ACCURACY-EMPTY"), configuration: configuration)
+                deliverFinal(
+                    configuration: configuration,
+                    itemID: realtimeCandidate?.itemID ?? "high-accuracy-final",
+                    text: "")
                 return
             }
             deliverFinal(

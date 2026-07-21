@@ -76,4 +76,27 @@ final class AudioConversionTests: XCTestCase {
         XCTAssertFalse(text.contains("name=\"language\""))
     }
 
+    func testSilentAudioCannotBecomeAHallucinatedTranscript() {
+        let evidence = AudioSignalEvidence.analyze(pcm16: Data(repeating: 0, count: 48_000))
+
+        XCTAssertFalse(evidence.hasAudibleSignal)
+        XCTAssertFalse(TranscriptEvidenceFilter.accepts("hello", evidence: evidence))
+        XCTAssertFalse(TranscriptEvidenceFilter.accepts("open the app", evidence: evidence))
+    }
+
+    func testShortTranscriptRequiresSpeechLikeAudioDynamics() {
+        var samples = [Int16](repeating: 0, count: 24_000)
+        for index in 4_800..<7_200 {
+            samples[index] = Int16(sin(Double(index) * 0.08) * 12_000)
+        }
+        for index in 12_000..<16_800 {
+            samples[index] = Int16(sin(Double(index) * 0.05) * 8_000)
+        }
+        let pcm = samples.withUnsafeBytes { Data($0) }
+        let evidence = AudioSignalEvidence.analyze(pcm16: pcm)
+
+        XCTAssertTrue(evidence.hasSpeechLikeDynamics)
+        XCTAssertTrue(TranscriptEvidenceFilter.accepts("hello", evidence: evidence))
+    }
+
 }
