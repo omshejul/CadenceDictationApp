@@ -29,7 +29,8 @@ enum SemanticGuard {
             }
         }
 
-        let nonoverlapping = matches
+        let nonoverlapping =
+            matches
             .sorted {
                 $0.length == $1.length ? $0.location < $1.location : $0.length > $1.length
             }
