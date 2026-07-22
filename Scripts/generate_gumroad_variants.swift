@@ -403,5 +403,81 @@ guard let contactData = contactBitmap.representation(using: .png, properties: [:
 }
 try contactData.write(to: contactURL)
 
+let thumbnailSize = 1200
+let thumbnailBitmap = NSBitmapImageRep(
+    bitmapDataPlanes: nil,
+    pixelsWide: thumbnailSize,
+    pixelsHigh: thumbnailSize,
+    bitsPerSample: 8,
+    samplesPerPixel: 4,
+    hasAlpha: true,
+    isPlanar: false,
+    colorSpaceName: .deviceRGB,
+    bytesPerRow: 0,
+    bitsPerPixel: 0
+)!
+thumbnailBitmap.size = NSSize(width: thumbnailSize, height: thumbnailSize)
+let thumbnailContext = NSGraphicsContext(bitmapImageRep: thumbnailBitmap)!
+NSGraphicsContext.saveGraphicsState()
+NSGraphicsContext.current = thumbnailContext
+ink.setFill()
+NSBezierPath(rect: NSRect(x: 0, y: 0, width: thumbnailSize, height: thumbnailSize)).fill()
+
+drawGrid(
+    dark: true,
+    origin: NSPoint(x: 110, y: 350),
+    size: NSSize(width: 980, height: 700),
+    spacing: 70
+)
+
+let thumbnailCurve = (0...1200).map { index -> NSPoint in
+    let t = CGFloat(index) / 1200 * .pi * 2
+    return NSPoint(
+        x: 600 + 410 * sin(3 * t + .pi / 2),
+        y: 700 + 285 * sin(4 * t)
+    )
+}
+strokePolyline(thumbnailCurve, color: orange, width: 5)
+for index in stride(from: 0, through: 1200, by: 120) {
+    circle(center: thumbnailCurve[index], radius: 8, fill: paper)
+}
+
+NSAttributedString(
+    string: "03 / LISSAJOUS",
+    attributes: [
+        .font: NSFont.monospacedSystemFont(ofSize: 22, weight: .medium),
+        .foregroundColor: paper.withAlphaComponent(0.58),
+        .kern: 2.0,
+    ]
+).draw(at: NSPoint(x: 112, y: 1090))
+
+NSAttributedString(
+    string: "Cadence",
+    attributes: [
+        .font: NSFont.systemFont(ofSize: 108, weight: .semibold),
+        .foregroundColor: paper,
+        .kern: -3.4,
+    ]
+).draw(at: NSPoint(x: 102, y: 150))
+
+NSAttributedString(
+    string: "Speak. Release. Done.",
+    attributes: [
+        .font: NSFont.systemFont(ofSize: 32, weight: .medium),
+        .foregroundColor: orange,
+        .kern: 0.4,
+    ]
+).draw(at: NSPoint(x: 110, y: 102))
+
+thumbnailContext.flushGraphics()
+NSGraphicsContext.restoreGraphicsState()
+
+let thumbnailURL = outputDirectory.appendingPathComponent("03-lissajous-thumbnail.png")
+guard let thumbnailData = thumbnailBitmap.representation(using: .png, properties: [:]) else {
+    throw CocoaError(.fileWriteUnknown)
+}
+try thumbnailData.write(to: thumbnailURL)
+
 print("Generated \(outputURLs.count) variants in \(outputDirectory.path)")
 print("Contact sheet: \(contactURL.path)")
+print("Lissajous thumbnail: \(thumbnailURL.path)")
