@@ -22,40 +22,29 @@ struct InsertionAdapterPolicy: Equatable, Sendable {
 }
 
 enum InsertionAdapterCatalog {
-    static let standard = InsertionAdapterPolicy(allowsAccessibility: true, allowsPaste: true)
-
-    private static let policies: [String: InsertionAdapterPolicy] = [
-        "com.apple.Notes": standard,
-        "com.apple.mail": standard,
-        "com.apple.MobileSMS": standard,
-        "com.apple.iWork.Pages": standard,
-        "com.apple.TextEdit": standard,
-        "com.apple.Safari": eventDeliveredPaste,
-        "com.google.Chrome": eventDeliveredPaste,
-        "company.thebrowser.Browser": eventDeliveredPaste,
-        "org.mozilla.firefox": eventDeliveredPaste,
-        "com.tinyspeck.slackmacgap": eventDeliveredPaste,
-        "com.hnc.Discord": eventDeliveredPaste,
-        "com.microsoft.teams2": eventDeliveredPaste,
-        "notion.id": eventDeliveredPaste,
-        "com.microsoft.VSCode": eventDeliveredPaste,
-        "com.todesktop.230313mzl4w4u92": eventDeliveredPaste,
-        "com.openai.codex": eventDeliveredPaste,
-        "com.apple.dt.Xcode": standard,
-        "com.apple.Terminal": eventDeliveredPaste,
-        "com.googlecode.iterm2": eventDeliveredPaste,
-        "com.microsoft.Word": standard,
-        "com.microsoft.Outlook": standard,
-    ]
-
-    private static let eventDeliveredPaste = InsertionAdapterPolicy(
+    private static let accessibilityVerified = InsertionAdapterPolicy(
+        allowsAccessibility: true,
+        allowsPaste: true)
+    private static let pasteFirst = InsertionAdapterPolicy(
         allowsAccessibility: false,
         allowsPaste: true,
         pasteVerification: .eventDelivery)
 
-    static func policy(for bundleID: String?) -> InsertionAdapterPolicy {
-        bundleID.flatMap { policies[$0] } ?? standard
-    }
+    static let accessibilityVerifiedBundleIDs: Set<String> = [
+        "com.apple.Notes",
+        "com.apple.mail",
+        "com.apple.MobileSMS",
+        "com.apple.iWork.Pages",
+        "com.apple.TextEdit",
+        "com.apple.dt.Xcode",
+        "com.microsoft.Word",
+        "com.microsoft.Outlook",
+    ]
 
-    static var testedBundleIDs: Set<String> { Set(policies.keys) }
+    static func policy(for bundleID: String?) -> InsertionAdapterPolicy {
+        guard let bundleID, accessibilityVerifiedBundleIDs.contains(bundleID) else {
+            return pasteFirst
+        }
+        return accessibilityVerified
+    }
 }
