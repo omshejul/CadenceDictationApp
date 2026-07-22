@@ -32,6 +32,7 @@ enum InsertionAdapterCatalog {
         "com.apple.TextEdit": standard,
         "com.apple.Safari": eventDeliveredPaste,
         "com.google.Chrome": eventDeliveredPaste,
+        "company.thebrowser.Browser": eventDeliveredPaste,
         "org.mozilla.firefox": eventDeliveredPaste,
         "com.tinyspeck.slackmacgap": eventDeliveredPaste,
         "com.hnc.Discord": eventDeliveredPaste,
