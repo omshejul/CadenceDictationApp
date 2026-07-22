@@ -9,14 +9,15 @@ enum SemanticGuard {
     private static let patterns = [
         #"https?://[^\s]+"#,
         #"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}"#,
-        #"\b(?:[$€£₹]\s*)?\d[\d,.]*(?:%|\b)"#,
+        #"\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b"#,
+        #"(?<![\p{L}\p{N}_])(?:[$€£₹]\s*)?\d(?:[\d,]*\d)?(?:\.\d+)?%?(?![\p{L}\p{N}_])"#,
         #"\b\d{1,2}:\d{2}(?:\s*[AP]M)?\b"#,
         #"[`\"“][^`\"”]+[`\"”]"#,
         #"\b[A-Za-z_][A-Za-z0-9_]*\.(?:swift|js|ts|py|md|json|yml|yaml)\b"#,
     ]
 
     static func protect(_ input: String) -> ProtectedText {
-        var matches: [(Range<String.Index>, String)] = []
+        var matches: [NSRange] = []
         for pattern in patterns {
             guard let expression = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
             else {
@@ -24,17 +25,30 @@ enum SemanticGuard {
             }
             let range = NSRange(input.startIndex..., in: input)
             for match in expression.matches(in: input, range: range) {
-                guard let swiftRange = Range(match.range, in: input) else { continue }
-                matches.append((swiftRange, String(input[swiftRange])))
+                matches.append(match.range)
             }
         }
-        matches.sort { $0.0.lowerBound > $1.0.lowerBound }
+
+        let nonoverlapping = matches
+            .sorted {
+                $0.length == $1.length ? $0.location < $1.location : $0.length > $1.length
+            }
+            .reduce(into: [NSRange]()) { accepted, candidate in
+                guard !accepted.contains(where: { NSIntersectionRange($0, candidate).length > 0 })
+                else { return }
+                accepted.append(candidate)
+            }
+            .sorted { $0.location > $1.location }
+
         var protected = input
         var replacements: [String: String] = [:]
-        for (index, match) in matches.enumerated() where !replacements.values.contains(match.1) {
-            let token = "⟦C\(index)⟧"
-            replacements[token] = match.1
-            protected.replaceSubrange(match.0, with: token)
+        var tokenPrefix = "⟦CADENCE"
+        while input.contains(tokenPrefix) { tokenPrefix.append("_") }
+        for (index, match) in nonoverlapping.enumerated() {
+            guard let swiftRange = Range(match, in: input) else { continue }
+            let token = "\(tokenPrefix)_\(index)⟧"
+            replacements[token] = String(input[swiftRange])
+            protected.replaceSubrange(swiftRange, with: token)
         }
         return ProtectedText(text: protected, replacements: replacements)
     }

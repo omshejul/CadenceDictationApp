@@ -48,4 +48,34 @@ final class SemanticGuardTests: XCTestCase {
             "Should we also add that because many times it's not pasting in the application?"
         )
     }
+
+    func testOverlappingEntityPatternsPreferTheCompleteEntity() {
+        let original = "Visit https://example.com/v1/2026 and pay $42."
+        let protected = SemanticGuard.protect(original)
+
+        XCTAssertEqual(protected.replacements.values.filter { $0.hasPrefix("https://") }.count, 1)
+        XCTAssertFalse(protected.replacements.values.contains("2026"))
+        XCTAssertEqual(
+            SemanticGuard.validateAndRestore(
+                candidate: protected.text,
+                original: original,
+                protected: protected,
+                mode: .balanced),
+            original)
+    }
+
+    func testDuplicateEntitiesReceiveIndependentCollisionSafeTokens() {
+        let original = "Keep ⟦CADENCE_0⟧, $42, and $42."
+        let protected = SemanticGuard.protect(original)
+
+        XCTAssertEqual(protected.replacements.values.filter { $0 == "$42" }.count, 2)
+        XCTAssertFalse(protected.replacements.keys.contains("⟦CADENCE_0⟧"))
+        XCTAssertEqual(
+            SemanticGuard.validateAndRestore(
+                candidate: protected.text,
+                original: original,
+                protected: protected,
+                mode: .balanced),
+            original)
+    }
 }
