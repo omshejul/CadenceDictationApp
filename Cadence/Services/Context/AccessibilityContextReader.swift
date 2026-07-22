@@ -34,14 +34,12 @@ actor AccessibilityContextReader: ContextReading {
             secure || !contextEnabled || excludedBundleIDs.contains(bundleID ?? "")
             || financialBundleFragments.contains { bundleID?.localizedCaseInsensitiveContains($0) == true }
         let selectedRange = readRange(element)
-        var before = ""
-        var after = ""
+        let surroundingText: AccessibilityTextContext.SurroundingText?
         if !blocked, let value: String = copyAttribute(element, kAXValueAttribute), let selectedRange {
-            let scalars = Array(value.unicodeScalars)
-            let start = min(max(0, selectedRange.location), scalars.count)
-            let end = min(max(start, start + selectedRange.length), scalars.count)
-            before = String(String.UnicodeScalarView(scalars[max(0, start - 500)..<start]))
-            after = String(String.UnicodeScalarView(scalars[end..<min(scalars.count, end + 200)]))
+            surroundingText = AccessibilityTextContext.surroundingText(
+                in: value, selection: selectedRange)
+        } else {
+            surroundingText = nil
         }
         let identifier: String? = copyAttribute(element, kAXIdentifierAttribute)
         return FocusSnapshot(
@@ -49,8 +47,8 @@ actor AccessibilityContextReader: ContextReading {
             bundleID: bundleID,
             elementIdentifier: identifier ?? "pid:\(pid):\(role ?? "unknown")",
             selection: selectedRange,
-            beforeCursor: before,
-            afterCursor: after,
+            beforeCursor: surroundingText?.before ?? "",
+            afterCursor: surroundingText?.after ?? "",
             isSecure: secure,
             category: Self.category(for: bundleID)
         )
@@ -81,6 +79,45 @@ actor AccessibilityContextReader: ContextReading {
             isSecure: false,
             category: .other
         )
+    }
+}
+
+enum AccessibilityTextContext {
+    struct SurroundingText: Equatable, Sendable {
+        let before: String
+        let after: String
+    }
+
+    static func surroundingText(
+        in value: String,
+        selection: TextRange,
+        beforeLimit: Int = 500,
+        afterLimit: Int = 200
+    ) -> SurroundingText? {
+        guard selection.location >= 0, selection.length >= 0,
+            beforeLimit >= 0, afterLimit >= 0
+        else { return nil }
+
+        let utf16 = value.utf16
+        guard
+            let lowerUTF16 = utf16.index(
+                utf16.startIndex, offsetBy: selection.location, limitedBy: utf16.endIndex),
+            let upperUTF16 = utf16.index(
+                lowerUTF16, offsetBy: selection.length, limitedBy: utf16.endIndex),
+            let lower = String.Index(lowerUTF16, within: value),
+            let upper = String.Index(upperUTF16, within: value),
+            let lowerScalar = lower.samePosition(in: value.unicodeScalars),
+            let upperScalar = upper.samePosition(in: value.unicodeScalars)
+        else { return nil }
+
+        let scalars = value.unicodeScalars
+        let beforeCount = min(beforeLimit, scalars.distance(from: scalars.startIndex, to: lowerScalar))
+        let afterCount = min(afterLimit, scalars.distance(from: upperScalar, to: scalars.endIndex))
+        let beforeStart = scalars.index(lowerScalar, offsetBy: -beforeCount)
+        let afterEnd = scalars.index(upperScalar, offsetBy: afterCount)
+        return SurroundingText(
+            before: String(scalars[beforeStart..<lowerScalar]),
+            after: String(scalars[upperScalar..<afterEnd]))
     }
 }
 

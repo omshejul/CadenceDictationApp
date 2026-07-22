@@ -34,6 +34,22 @@ final class AccessibilityInsertionVerificationTests: XCTestCase {
                 insertedText: "!"))
     }
 
+    func testContextUsesAccessibilityUTF16OffsetsWithUnicodeScalarLimits() {
+        let context = AccessibilityTextContext.surroundingText(
+            in: "A😀BC", selection: TextRange(location: 3, length: 1),
+            beforeLimit: 1, afterLimit: 1)
+
+        XCTAssertEqual(
+            context,
+            AccessibilityTextContext.SurroundingText(before: "😀", after: "C"))
+    }
+
+    func testContextRejectsARangeInsideASurrogatePair() {
+        XCTAssertNil(
+            AccessibilityTextContext.surroundingText(
+                in: "A😀B", selection: TextRange(location: 2, length: 0)))
+    }
+
     func testPasteConfirmationRequiresAnObservedValueChangeContainingTheText() {
         XCTAssertTrue(
             AccessibilityInsertionVerification.pasteWasObserved(
