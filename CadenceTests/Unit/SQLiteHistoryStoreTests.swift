@@ -4,6 +4,23 @@ import XCTest
 @testable import Cadence
 
 final class SQLiteHistoryStoreTests: XCTestCase {
+    func testConcurrentSavesAreSerializedByTheStoreActor() async throws {
+        let store = try makeStore()
+        let sessions = (0..<40).map { index in
+            fixture(text: "session \(index)", date: Date().addingTimeInterval(Double(index)))
+        }
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for session in sessions {
+                group.addTask { try await store.save(session) }
+            }
+            try await group.waitForAll()
+        }
+
+        let persisted = try await store.search(HistoryQuery(text: "", limit: 100))
+        XCTAssertEqual(Set(persisted.map(\.id)), Set(sessions.map(\.id)))
+    }
+
     func testDeleteAllRemovesEveryHistorySession() async throws {
         let store = try makeStore()
         try await store.save(fixture(text: "one", date: Date()))

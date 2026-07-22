@@ -1,8 +1,8 @@
 import Foundation
 import SQLite3
 
-final class SQLiteHistoryStore: @unchecked Sendable, HistoryPersisting, RecoveryPersisting {
-    private var database: OpaquePointer?
+actor SQLiteHistoryStore: HistoryPersisting, RecoveryPersisting {
+    private let connection: SQLiteConnection
     private let url: URL
     private var retentionPolicy: RetentionPolicy
     private let recoveryCipher: RecoveryCipher
@@ -22,16 +22,9 @@ final class SQLiteHistoryStore: @unchecked Sendable, HistoryPersisting, Recovery
             try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
             self.url = base.appendingPathComponent("cadence.sqlite3")
         }
-        guard
-            sqlite3_open_v2(
-                self.url.path, &database, SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX,
-                nil)
-                == SQLITE_OK
-        else { throw CadenceError.persistenceFailed(code: "OPEN") }
-        try migrate()
+        connection = try SQLiteConnection(url: self.url)
+        try Self.migrate(connection.pointer)
     }
-
-    deinit { sqlite3_close(database) }
 
     func setRetentionPolicy(_ policy: RetentionPolicy) async throws {
         retentionPolicy = policy
@@ -213,13 +206,15 @@ final class SQLiteHistoryStore: @unchecked Sendable, HistoryPersisting, Recovery
         try step(statement)
     }
 
-    private func migrate() throws {
-        try execute("PRAGMA journal_mode=WAL")
-        try execute("PRAGMA foreign_keys=ON")
-        try execute("CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY)")
-        try execute("BEGIN IMMEDIATE")
+    private static func migrate(_ database: OpaquePointer?) throws {
+        try execute("PRAGMA journal_mode=WAL", on: database)
+        try execute("PRAGMA foreign_keys=ON", on: database)
+        try execute(
+            "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY)",
+            on: database)
+        try execute("BEGIN IMMEDIATE", on: database)
         do {
-            if !hasMigration(1) {
+            if !hasMigration(1, on: database) {
                 try execute(
                     """
                     CREATE TABLE IF NOT EXISTS sessions (
@@ -227,43 +222,51 @@ final class SQLiteHistoryStore: @unchecked Sendable, HistoryPersisting, Recovery
                       language TEXT NOT NULL, app_category TEXT NOT NULL, bundle_id TEXT, raw_text TEXT, final_text TEXT,
                       insertion_strategy TEXT, status TEXT NOT NULL, error_code TEXT, latency_ms INTEGER
                     )
-                    """)
+                    """, on: database)
                 try execute(
                     """
                     CREATE TABLE IF NOT EXISTS recovery (
                       id TEXT PRIMARY KEY, session_id TEXT NOT NULL, text TEXT NOT NULL, created_at REAL NOT NULL,
                       expires_at REAL NOT NULL, retry_count INTEGER NOT NULL, reason TEXT NOT NULL
                     )
-                    """)
-                try execute("INSERT INTO schema_migrations(version) VALUES (1)")
+                    """, on: database)
+                try execute("INSERT INTO schema_migrations(version) VALUES (1)", on: database)
             }
-            if !hasMigration(2) {
+            if !hasMigration(2, on: database) {
                 try execute(
-                    "CREATE VIRTUAL TABLE sessions_fts USING fts5(session_id UNINDEXED, raw_text, final_text)"
+                    "CREATE VIRTUAL TABLE sessions_fts USING fts5(session_id UNINDEXED, raw_text, final_text)",
+                    on: database
                 )
                 try execute(
-                    "INSERT INTO sessions_fts(session_id, raw_text, final_text) SELECT id, raw_text, final_text FROM sessions"
+                    "INSERT INTO sessions_fts(session_id, raw_text, final_text) SELECT id, raw_text, final_text FROM sessions",
+                    on: database
                 )
                 try execute(
-                    "CREATE TRIGGER sessions_fts_insert AFTER INSERT ON sessions BEGIN INSERT INTO sessions_fts(session_id, raw_text, final_text) VALUES (new.id, new.raw_text, new.final_text); END"
+                    "CREATE TRIGGER sessions_fts_insert AFTER INSERT ON sessions BEGIN INSERT INTO sessions_fts(session_id, raw_text, final_text) VALUES (new.id, new.raw_text, new.final_text); END",
+                    on: database
                 )
                 try execute(
-                    "CREATE TRIGGER sessions_fts_update AFTER UPDATE ON sessions BEGIN DELETE FROM sessions_fts WHERE session_id = old.id; INSERT INTO sessions_fts(session_id, raw_text, final_text) VALUES (new.id, new.raw_text, new.final_text); END"
+                    "CREATE TRIGGER sessions_fts_update AFTER UPDATE ON sessions BEGIN DELETE FROM sessions_fts WHERE session_id = old.id; INSERT INTO sessions_fts(session_id, raw_text, final_text) VALUES (new.id, new.raw_text, new.final_text); END",
+                    on: database
                 )
                 try execute(
-                    "CREATE TRIGGER sessions_fts_delete AFTER DELETE ON sessions BEGIN DELETE FROM sessions_fts WHERE session_id = old.id; END"
+                    "CREATE TRIGGER sessions_fts_delete AFTER DELETE ON sessions BEGIN DELETE FROM sessions_fts WHERE session_id = old.id; END",
+                    on: database
                 )
-                try execute("INSERT INTO schema_migrations(version) VALUES (2)")
+                try execute("INSERT INTO schema_migrations(version) VALUES (2)", on: database)
             }
-            try execute("COMMIT")
+            try execute("COMMIT", on: database)
         } catch {
-            try? execute("ROLLBACK")
+            try? execute("ROLLBACK", on: database)
             throw error
         }
     }
 
-    private func hasMigration(_ version: Int32) -> Bool {
-        guard let statement = try? prepare("SELECT 1 FROM schema_migrations WHERE version = ?") else {
+    private static func hasMigration(_ version: Int32, on database: OpaquePointer?) -> Bool {
+        guard
+            let statement = try? prepare(
+                "SELECT 1 FROM schema_migrations WHERE version = ?", on: database)
+        else {
             return false
         }
         defer { sqlite3_finalize(statement) }
@@ -272,6 +275,10 @@ final class SQLiteHistoryStore: @unchecked Sendable, HistoryPersisting, Recovery
     }
 
     private func prepare(_ sql: String) throws -> OpaquePointer {
+        try Self.prepare(sql, on: connection.pointer)
+    }
+
+    private static func prepare(_ sql: String, on database: OpaquePointer?) throws -> OpaquePointer {
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
             throw CadenceError.persistenceFailed(code: "PREPARE")
@@ -280,6 +287,10 @@ final class SQLiteHistoryStore: @unchecked Sendable, HistoryPersisting, Recovery
     }
 
     private func execute(_ sql: String) throws {
+        try Self.execute(sql, on: connection.pointer)
+    }
+
+    private static func execute(_ sql: String, on database: OpaquePointer?) throws {
         guard sqlite3_exec(database, sql, nil, nil, nil) == SQLITE_OK else {
             throw CadenceError.persistenceFailed(code: "EXEC")
         }
@@ -303,4 +314,22 @@ final class SQLiteHistoryStore: @unchecked Sendable, HistoryPersisting, Recovery
         guard let pointer = sqlite3_column_text(statement, index) else { return nil }
         return String(cString: pointer)
     }
+}
+
+private final class SQLiteConnection: @unchecked Sendable {
+    let pointer: OpaquePointer
+
+    init(url: URL) throws {
+        var opened: OpaquePointer?
+        let result = sqlite3_open_v2(
+            url.path, &opened, SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX,
+            nil)
+        guard result == SQLITE_OK, let opened else {
+            sqlite3_close(opened)
+            throw CadenceError.persistenceFailed(code: "OPEN")
+        }
+        pointer = opened
+    }
+
+    deinit { sqlite3_close(pointer) }
 }
