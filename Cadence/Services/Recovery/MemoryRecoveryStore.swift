@@ -17,4 +17,6 @@ actor MemoryRecoveryStore: RecoveryPersisting {
     func remove(id: UUID) async throws {
         items.removeAll { $0.id == id }
     }
+
+    func deleteAllRecovery() async throws { items.removeAll() }
 }

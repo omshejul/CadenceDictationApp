@@ -100,6 +100,27 @@ final class SQLiteHistoryStoreTests: XCTestCase {
         XCTAssertTrue(rows.isEmpty)
     }
 
+    func testHistoryRetentionDoesNotOwnUnexpiredRecovery() async throws {
+        let store = try makeStore()
+        let item = recoveryFixture()
+        try await store.save(item)
+
+        try await store.setRetentionPolicy(.never)
+
+        let pending = try await store.pending(now: Date())
+        XCTAssertEqual(pending, [item])
+    }
+
+    func testRecoveryCanBeDeletedExplicitlyForNeverRetention() async throws {
+        let store = try makeStore()
+        try await store.save(recoveryFixture())
+
+        try await store.deleteAllRecovery()
+
+        let pending = try await store.pending(now: Date())
+        XCTAssertTrue(pending.isEmpty)
+    }
+
     func testFR007RecoveryTextIsEncryptedAtRestAndDecryptsForUse() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(
             "cadence-recovery-\(UUID()).sqlite3")
@@ -143,5 +164,12 @@ final class SQLiteHistoryStoreTests: XCTestCase {
             appCategory: .other, bundleID: "com.apple.TextEdit", rawText: text, finalText: text,
             insertionStrategy: .accessibility, status: "inserted", errorCode: nil, endToInsertMilliseconds: 50
         )
+    }
+
+    private func recoveryFixture() -> RecoveryItem {
+        RecoveryItem(
+            id: UUID(), sessionID: SessionID(), text: "recoverable text", createdAt: Date(),
+            expiresAt: Date().addingTimeInterval(600), retryCount: 0,
+            reason: .insertionUnconfirmed)
     }
 }

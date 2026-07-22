@@ -62,11 +62,19 @@ extension AppModel {
     }
 
     func applyRetention(_ policy: RetentionPolicy) {
-        retentionPolicy = policy
-        UserDefaults.standard.set(policy.rawValue, forKey: "retentionPolicy")
         Task {
-            try? await historyStore.setRetentionPolicy(policy)
-            await refreshAll()
+            do {
+                try await historyStore.setRetentionPolicy(policy)
+                if policy == .never {
+                    try await recoveryStore.deleteAllRecovery()
+                }
+                retentionPolicy = policy
+                UserDefaults.standard.set(policy.rawValue, forKey: "retentionPolicy")
+                await refreshAll()
+                statusMessage = "History retention updated."
+            } catch {
+                statusMessage = "Could not update history retention."
+            }
         }
     }
 

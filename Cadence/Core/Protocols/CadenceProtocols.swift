@@ -52,4 +52,5 @@ protocol RecoveryPersisting: Sendable {
     func save(_ item: RecoveryItem) async throws
     func pending(now: Date) async throws -> [RecoveryItem]
     func remove(id: UUID) async throws
+    func deleteAllRecovery() async throws
 }

@@ -144,10 +144,6 @@ actor SQLiteHistoryStore: HistoryPersisting, RecoveryPersisting {
             sqlite3_bind_double(statement, 1, cutoff.timeIntervalSince1970)
             try step(statement)
         }
-        let recovery = try prepare("DELETE FROM recovery WHERE expires_at <= ?")
-        defer { sqlite3_finalize(recovery) }
-        sqlite3_bind_double(recovery, 1, now.timeIntervalSince1970)
-        try step(recovery)
     }
 
     func save(_ item: RecoveryItem) async throws {
@@ -171,7 +167,7 @@ actor SQLiteHistoryStore: HistoryPersisting, RecoveryPersisting {
     }
 
     func pending(now: Date) async throws -> [RecoveryItem] {
-        try await enforceRetention(now: now)
+        try purgeExpiredRecovery(now: now)
         let statement = try prepare(
             "SELECT id, session_id, text, created_at, expires_at, retry_count, reason FROM recovery ORDER BY created_at DESC"
         )
@@ -203,6 +199,15 @@ actor SQLiteHistoryStore: HistoryPersisting, RecoveryPersisting {
         let statement = try prepare("DELETE FROM recovery WHERE id = ?")
         defer { sqlite3_finalize(statement) }
         bind(id.uuidString, at: 1, to: statement)
+        try step(statement)
+    }
+
+    func deleteAllRecovery() async throws { try execute("DELETE FROM recovery") }
+
+    private func purgeExpiredRecovery(now: Date) throws {
+        let statement = try prepare("DELETE FROM recovery WHERE expires_at <= ?")
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_double(statement, 1, now.timeIntervalSince1970)
         try step(statement)
     }
 
