@@ -10,28 +10,30 @@ actor AccessibilityTextInserter: TextInserting {
     }
 
     private let contextReader: any ContextReading
-    private let forcesPasteFallback: Bool
+    private let pasteboard: any PasteboardDelivering
+    private let policyProvider: @Sendable (String?) -> InsertionAdapterPolicy
     private let ownProcessID: Int32
     private let accessibilityTrusted: @Sendable () -> Bool
     private let applicationActivator: @Sendable (Int32) async -> Bool
-    private let pasteOverride: (@Sendable (String, Int32?) async -> Bool)?
     private var completedIDs: Set<UUID> = []
 
     init(
         contextReader: any ContextReading,
-        forcesPasteFallback: Bool = false,
+        pasteboard: (any PasteboardDelivering)? = nil,
+        policyProvider: @escaping @Sendable (String?) -> InsertionAdapterPolicy = {
+            InsertionAdapterCatalog.policy(for: $0)
+        },
         ownProcessID: Int32 = Int32(ProcessInfo.processInfo.processIdentifier),
         accessibilityTrusted: @escaping @Sendable () -> Bool = { AXIsProcessTrusted() },
         applicationActivator: @escaping @Sendable (Int32) async -> Bool =
-            AccessibilityTextInserter.activateApplication,
-        pasteOverride: (@Sendable (String, Int32?) async -> Bool)? = nil
+            AccessibilityTextInserter.activateApplication
     ) {
         self.contextReader = contextReader
-        self.forcesPasteFallback = forcesPasteFallback
+        self.pasteboard = pasteboard ?? SystemPasteboardDelivery(contextReader: contextReader)
+        self.policyProvider = policyProvider
         self.ownProcessID = ownProcessID
         self.accessibilityTrusted = accessibilityTrusted
         self.applicationActivator = applicationActivator
-        self.pasteOverride = pasteOverride
     }
 
     func insert(_ request: InsertionRequest) async -> InsertionResult {
@@ -39,7 +41,7 @@ actor AccessibilityTextInserter: TextInserting {
             return InsertionResult(confirmed: true, strategy: .accessibility, recoveryReason: nil)
         }
         guard accessibilityTrusted() else {
-            await copyToClipboard(request.text)
+            await pasteboard.copy(request.text)
             return failed(.accessibilityDenied)
         }
         guard !request.originalFocus.isSecure else { return failed(.secureField) }
@@ -49,11 +51,11 @@ actor AccessibilityTextInserter: TextInserting {
             let current = await resolvedFocus(
                 original: request.originalFocus, observed: observedFocus)
         else {
-            await copyToClipboard(request.text)
+            await pasteboard.copy(request.text)
             return failed(.focusChanged, strategy: .clipboardRecovery)
         }
-        let policy = InsertionAdapterCatalog.policy(for: current.bundleID)
-        if policy.allowsAccessibility, !forcesPasteFallback {
+        let policy = policyProvider(current.bundleID)
+        if policy.allowsAccessibility {
             switch await directInsert(
                 request.text, allowsSelectionReplacement: request.allowsSelectionReplacement)
             {
@@ -62,14 +64,14 @@ actor AccessibilityTextInserter: TextInserting {
                 return InsertionResult(
                     confirmed: true, strategy: .accessibility, recoveryReason: nil)
             case .unconfirmedAfterMutation:
-                await copyToClipboard(request.text)
+                await pasteboard.copy(request.text)
                 return failed(.insertionUnconfirmed, strategy: .clipboardRecovery)
             case .unavailable:
                 break
             }
         }
         if policy.allowsPaste,
-            await paste(
+            await pasteboard.paste(
                 request.text,
                 targetProcessID: request.originalFocus.processID,
                 verification: policy.pasteVerification)
@@ -77,7 +79,7 @@ actor AccessibilityTextInserter: TextInserting {
             completedIDs.insert(request.insertionID)
             return InsertionResult(confirmed: true, strategy: .paste, recoveryReason: nil)
         }
-        await copyToClipboard(request.text)
+        await pasteboard.copy(request.text)
         return failed(.insertionUnconfirmed, strategy: .clipboardRecovery)
     }
 
@@ -155,115 +157,12 @@ actor AccessibilityTextInserter: TextInserting {
         return .unconfirmedAfterMutation
     }
 
-    private func paste(
-        _ text: String,
-        targetProcessID: Int32?,
-        verification: PasteVerificationPolicy
-    ) async -> Bool {
-        if let pasteOverride { return await pasteOverride(text, targetProcessID) }
-
-        if let targetProcessID {
-            let current = await contextReader.snapshot()
-            guard current.processID == targetProcessID else { return false }
-        }
-        let beforeValue = focusedValue(processID: targetProcessID)
-        let snapshot = await MainActor.run {
-            () -> (items: [[NSPasteboard.PasteboardType: Data]], count: Int) in
-            let pasteboard = NSPasteboard.general
-            let items = (pasteboard.pasteboardItems ?? []).map { item in
-                Dictionary(
-                    uniqueKeysWithValues: item.types.compactMap { type in
-                        item.data(forType: type).map { (type, $0) }
-                    })
-            }
-            return (items, pasteboard.changeCount)
-        }
-        let writeCount = await MainActor.run { () -> Int in
-            let pasteboard = NSPasteboard.general
-            pasteboard.clearContents()
-            pasteboard.setString(text, forType: .string)
-            return pasteboard.changeCount
-        }
-        guard let source = CGEventSource(stateID: .hidSystemState) else { return false }
-        for step in PasteKeyboardChord.steps {
-            guard post(step, source: source) else { return false }
-            try? await Task.sleep(for: .milliseconds(8))
-        }
-
-        var confirmed = false
-        for _ in 0..<10 {
-            try? await Task.sleep(for: .milliseconds(50))
-            let afterValue = focusedValue(processID: targetProcessID)
-            if AccessibilityInsertionVerification.pasteWasObserved(
-                beforeValue: beforeValue, afterValue: afterValue, pastedText: text)
-            {
-                confirmed = true
-                break
-            }
-        }
-        if !confirmed, verification == .eventDelivery {
-            confirmed = true
-        }
-        await MainActor.run {
-            let pasteboard = NSPasteboard.general
-            guard pasteboard.changeCount == writeCount else { return }
-            pasteboard.clearContents()
-            let restored = snapshot.items.map { values -> NSPasteboardItem in
-                let item = NSPasteboardItem()
-                for (type, data) in values { item.setData(data, forType: type) }
-                return item
-            }
-            if !restored.isEmpty { pasteboard.writeObjects(restored) }
-        }
-        return confirmed
-    }
-
-    private func post(
-        _ step: KeyboardChordStep,
-        source: CGEventSource
-    ) -> Bool {
-        guard
-            let event = CGEvent(
-                keyboardEventSource: source, virtualKey: step.keyCode,
-                keyDown: step.isKeyDown)
-        else { return false }
-        event.flags = step.flags
-        event.post(tap: .cghidEventTap)
-        return true
-    }
-
     private static func activateApplication(_ processID: Int32) async -> Bool {
         await MainActor.run {
             guard let application = NSRunningApplication(processIdentifier: pid_t(processID)) else {
                 return false
             }
             return application.activate()
-        }
-    }
-
-    private func focusedValue(processID: Int32?) -> String? {
-        let application: AXUIElement
-        if let processID {
-            application = AXUIElementCreateApplication(pid_t(processID))
-        } else {
-            let system = AXUIElementCreateSystemWide()
-            guard
-                let focusedApplication: AXUIElement = copyAttribute(
-                    system, kAXFocusedApplicationAttribute)
-            else { return nil }
-            application = focusedApplication
-        }
-        guard
-            let element: AXUIElement = copyAttribute(
-                application, kAXFocusedUIElementAttribute)
-        else { return nil }
-        return copyAttribute(element, kAXValueAttribute)
-    }
-
-    private func copyToClipboard(_ text: String) async {
-        await MainActor.run {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
         }
     }
 

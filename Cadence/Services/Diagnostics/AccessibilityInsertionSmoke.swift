@@ -6,8 +6,20 @@
         static func run(marker: String, forcePasteFallback: Bool = false) async {
             guard !marker.isEmpty else { return }
             let context = AccessibilityContextReader()
+            let policyProvider: @Sendable (String?) -> InsertionAdapterPolicy
+            if forcePasteFallback {
+                policyProvider = { _ in
+                    InsertionAdapterPolicy(
+                        allowsAccessibility: false,
+                        allowsPaste: true,
+                        pasteVerification: .eventDelivery)
+                }
+            } else {
+                policyProvider = { InsertionAdapterCatalog.policy(for: $0) }
+            }
             let inserter = AccessibilityTextInserter(
-                contextReader: context, forcesPasteFallback: forcePasteFallback)
+                contextReader: context,
+                policyProvider: policyProvider)
             record("scheduled accessibility=\(PermissionCenter.hasAccessibilityAccess)")
 
             var lastFocus = ""

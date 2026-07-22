@@ -86,15 +86,11 @@ final class AccessibilityInsertionVerificationTests: XCTestCase {
         let recorder = InsertionFocusRecorder()
         let inserter = AccessibilityTextInserter(
             contextReader: context,
-            forcesPasteFallback: true,
+            pasteboard: recorder,
             ownProcessID: 7,
             accessibilityTrusted: { true },
             applicationActivator: { processID in
                 await recorder.recordActivation(processID)
-                return true
-            },
-            pasteOverride: { text, processID in
-                await recorder.recordPaste(text: text, processID: processID)
                 return true
             })
 
@@ -118,14 +114,13 @@ final class AccessibilityInsertionVerificationTests: XCTestCase {
         let recorder = InsertionFocusRecorder()
         let inserter = AccessibilityTextInserter(
             contextReader: context,
-            forcesPasteFallback: true,
+            pasteboard: recorder,
             ownProcessID: 7,
             accessibilityTrusted: { true },
             applicationActivator: { processID in
                 await recorder.recordActivation(processID)
                 return true
-            },
-            pasteOverride: { _, _ in true })
+            })
 
         let result = await inserter.insert(
             InsertionRequest(
@@ -148,14 +143,10 @@ final class AccessibilityInsertionVerificationTests: XCTestCase {
         let recorder = InsertionFocusRecorder()
         let inserter = AccessibilityTextInserter(
             contextReader: context,
-            forcesPasteFallback: true,
+            pasteboard: recorder,
             ownProcessID: 7,
             accessibilityTrusted: { true },
-            applicationActivator: { _ in false },
-            pasteOverride: { text, processID in
-                await recorder.recordPaste(text: text, processID: processID)
-                return true
-            })
+            applicationActivator: { _ in false })
 
         let result = await inserter.insert(
             InsertionRequest(
@@ -173,13 +164,9 @@ final class AccessibilityInsertionVerificationTests: XCTestCase {
         let recorder = InsertionFocusRecorder()
         let inserter = AccessibilityTextInserter(
             contextReader: SequencedInsertionContext([target]),
-            forcesPasteFallback: true,
+            pasteboard: recorder,
             ownProcessID: 7,
-            accessibilityTrusted: { false },
-            pasteOverride: { text, processID in
-                await recorder.recordPaste(text: text, processID: processID)
-                return true
-            })
+            accessibilityTrusted: { false })
 
         let result = await inserter.insert(
             InsertionRequest(
@@ -190,6 +177,7 @@ final class AccessibilityInsertionVerificationTests: XCTestCase {
         XCTAssertEqual(result.recoveryReason, .accessibilityDenied)
         let recorded = await recorder.values()
         XCTAssertTrue(recorded.pastes.isEmpty)
+        XCTAssertEqual(recorded.copies, ["safe text"])
     }
 
     private func focus(
@@ -216,17 +204,26 @@ private actor SequencedInsertionContext: ContextReading {
     }
 }
 
-private actor InsertionFocusRecorder {
+private actor InsertionFocusRecorder: PasteboardDelivering {
     private var activations: [Int32] = []
     private var pastes: [String] = []
+    private var copies: [String] = []
 
     func recordActivation(_ processID: Int32) { activations.append(processID) }
 
-    func recordPaste(text: String, processID: Int32?) {
+    func paste(
+        _ text: String,
+        targetProcessID: Int32?,
+        verification _: PasteVerificationPolicy
+    ) -> Bool {
+        let processID = targetProcessID
         pastes.append("\(text)|\(processID.map(String.init) ?? "nil")")
+        return true
     }
 
-    func values() -> (activations: [Int32], pastes: [String]) {
-        (activations, pastes)
+    func copy(_ text: String) { copies.append(text) }
+
+    func values() -> (activations: [Int32], pastes: [String], copies: [String]) {
+        (activations, pastes, copies)
     }
 }
