@@ -34,15 +34,15 @@ enum OpenAIAPIPricing {
             + Int64(max(outputTokens, 0)) * 10_000_000
     }
 
-    static func gpt56Terra(
+    static func gpt56Luna(
         inputTokens: Int, cachedInputTokens: Int, outputTokens: Int,
         serviceTier: String?
     ) -> Int64 {
         let rates: (input: Int64, cached: Int64, output: Int64) =
             switch serviceTier {
-            case "flex": (1_250_000, 125_000, 7_500_000)
-            case "priority": (5_000_000, 500_000, 30_000_000)
-            default: (2_500_000, 250_000, 15_000_000)
+            case "flex": (500_000, 50_000, 3_000_000)
+            case "priority": (2_000_000, 200_000, 12_000_000)
+            default: (1_000_000, 100_000, 6_000_000)
             }
         let cached = min(max(cachedInputTokens, 0), max(inputTokens, 0))
         let uncached = max(inputTokens - cached, 0)

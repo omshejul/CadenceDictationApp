@@ -1,7 +1,7 @@
 import Foundation
 
 actor OpenAIResponsesCleaner: CleaningUp {
-    static let cleanupModel = "gpt-5.6-terra"
+    static let cleanupModel = "gpt-5.6-luna"
     static let cleanupReasoningEffort = "low"
     static let cleanupServiceTier = "default"
 
@@ -63,7 +63,7 @@ actor OpenAIResponsesCleaner: CleaningUp {
             let data = try await responseData(for: urlRequest)
             let decoded = try JSONDecoder().decode(ResponsesResponse.self, from: data)
             if let usage = decoded.usage {
-                let cost = OpenAIAPIPricing.gpt56Terra(
+                let cost = OpenAIAPIPricing.gpt56Luna(
                     inputTokens: usage.inputTokens,
                     cachedInputTokens: usage.inputTokensDetails?.cachedTokens ?? 0,
                     outputTokens: usage.outputTokens,

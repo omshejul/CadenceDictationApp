@@ -20,7 +20,7 @@ http_status="$(curl --silent --show-error \
   --header "Authorization: Bearer $OPENAI_API_KEY" \
   --header 'Content-Type: application/json' \
   --data-binary '{
-    "model": "gpt-5.6-terra",
+    "model": "gpt-5.6-luna",
     "reasoning": {"effort": "none"},
     "store": false,
     "max_output_tokens": 256,
@@ -37,7 +37,7 @@ fi
 
 output_text="$(jq -r '[.output[]?.content[]? | select(.type == "output_text") | .text] | join("")' "$smoke_response")"
 model="$(jq -r '.model // ""' "$smoke_response")"
-if [[ "$model" != gpt-5.6-terra* ]]; then
+if [[ "$model" != gpt-5.6-luna* ]]; then
   print -u2 "OpenAI live smoke returned an unexpected model identifier."
   exit 1
 fi
@@ -46,5 +46,5 @@ if [[ "${output_text:l}" != *not* || "$output_text" != *17* || "$output_text" !=
   exit 1
 fi
 
-print "OpenAI Responses live smoke passed (HTTP $http_status, model gpt-5.6-terra)."
+print "OpenAI Responses live smoke passed (HTTP $http_status, model gpt-5.6-luna)."
 node Scripts/live-realtime-smoke.mjs

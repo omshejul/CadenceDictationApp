@@ -11,20 +11,20 @@ final class APICostTests: XCTestCase {
                 textInputTokens: 2, audioInputTokens: 3, outputTokens: 4),
             63_000_000)
         XCTAssertEqual(
-            OpenAIAPIPricing.gpt56Terra(
+            OpenAIAPIPricing.gpt56Luna(
                 inputTokens: 100, cachedInputTokens: 20, outputTokens: 10,
                 serviceTier: "default"),
-            355_000_000)
+            142_000_000)
         XCTAssertEqual(
-            OpenAIAPIPricing.gpt56Terra(
+            OpenAIAPIPricing.gpt56Luna(
                 inputTokens: 100, cachedInputTokens: 20, outputTokens: 10,
                 serviceTier: "flex"),
-            177_500_000)
+            71_000_000)
         XCTAssertEqual(
-            OpenAIAPIPricing.gpt56Terra(
+            OpenAIAPIPricing.gpt56Luna(
                 inputTokens: 100, cachedInputTokens: 20, outputTokens: 10,
                 serviceTier: "priority"),
-            710_000_000)
+            284_000_000)
         XCTAssertEqual(
             APICostSummary(totalPicodollars: 5_000_000_000, callCount: 1).formattedUSD,
             "$0.01")
@@ -54,7 +54,7 @@ final class APICostTests: XCTestCase {
         let data = Data(
             #"""
             {
-              "model": "gpt-5.6-terra-2026-07-01",
+              "model": "gpt-5.6-luna",
               "service_tier": "default",
               "output": [],
               "usage": {
@@ -68,13 +68,13 @@ final class APICostTests: XCTestCase {
 
         let response = try JSONDecoder().decode(ResponsesResponse.self, from: data)
         let usage = try XCTUnwrap(response.usage)
-        let cost = OpenAIAPIPricing.gpt56Terra(
+        let cost = OpenAIAPIPricing.gpt56Luna(
             inputTokens: usage.inputTokens,
             cachedInputTokens: usage.inputTokensDetails?.cachedTokens ?? 0,
             outputTokens: usage.outputTokens,
             serviceTier: response.serviceTier)
 
-        XCTAssertEqual(cost, 355_000_000)
+        XCTAssertEqual(cost, 142_000_000)
     }
 
     func testLedgerPersistsEveryRecordedCallAndExactTotal() async throws {
@@ -85,11 +85,11 @@ final class APICostTests: XCTestCase {
         await ledger.record(
             APICostRecord(model: "gpt-realtime-whisper", operation: "live", costPicodollars: 3_400_000_000))
         await ledger.record(
-            APICostRecord(model: "gpt-5.6-terra", operation: "format", costPicodollars: 355_000_000))
+            APICostRecord(model: "gpt-5.6-luna", operation: "format", costPicodollars: 142_000_000))
 
         let reloaded = APICostLedger(suiteName: suite)
         let summary = await reloaded.summary()
-        XCTAssertEqual(summary.totalPicodollars, 3_755_000_000)
+        XCTAssertEqual(summary.totalPicodollars, 3_542_000_000)
         XCTAssertEqual(summary.callCount, 2)
         XCTAssertEqual(summary.formattedUSD, "$0.00")
 

@@ -59,7 +59,7 @@ At the start of every task:
 | Bundle identifier | `com.omshejul.cadence` |
 | Scheme/target | `Cadence` |
 | Transcription | `gpt-realtime-whisper` preview plus `gpt-4o-transcribe` authoritative final |
-| Cleanup/transforms | OpenAI Responses API using `gpt-5.6-terra`, reasoning effort `low` |
+| Cleanup/transforms | OpenAI Responses API using `gpt-5.6-luna`, reasoning effort `low` |
 | API credentials | Developer key from `.zshenv`; every app user pastes their own key into Keychain |
 | Data storage | Local SQLite and files; no Cadence cloud sync |
 | Telemetry | Off by default and never contains customer content |
@@ -463,7 +463,7 @@ Use `POST https://api.openai.com/v1/responses` with:
 
 ```json
 {
-  "model": "gpt-5.6-terra",
+  "model": "gpt-5.6-luna",
   "reasoning": { "effort": "low" },
   "store": false,
   "max_output_tokens": 8192,
