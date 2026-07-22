@@ -44,18 +44,8 @@ private struct Canvas {
     }
 }
 
-private func drawBrand(number: Int, name: String, dark: Bool) {
+private func drawBrand(dark: Bool) {
     let foreground = dark ? paper : ink
-    let label = String(format: "%02d / %@", number, name.uppercased())
-    NSAttributedString(
-        string: label,
-        attributes: [
-            .font: NSFont.monospacedSystemFont(ofSize: 16, weight: .medium),
-            .foregroundColor: foreground.withAlphaComponent(0.58),
-            .kern: 1.8,
-        ]
-    ).draw(at: NSPoint(x: 68, y: 646))
-
     NSAttributedString(
         string: "Cadence",
         attributes: [
@@ -131,7 +121,7 @@ private func circle(center: NSPoint, radius: CGFloat, fill: NSColor? = nil, stro
     }
 }
 
-private func renderVariant(number: Int, name: String, dark: Bool, draw: () -> Void, to url: URL) throws {
+private func renderVariant(dark: Bool, draw: () -> Void, to url: URL) throws {
     let canvas = Canvas(background: dark ? ink : paper)
     drawGrid(
         dark: dark,
@@ -139,7 +129,7 @@ private func renderVariant(number: Int, name: String, dark: Bool, draw: () -> Vo
         size: NSSize(width: 610, height: 564),
         spacing: 48
     )
-    drawBrand(number: number, name: name, dark: dark)
+    drawBrand(dark: dark)
     draw()
     try canvas.finish(to: url)
 }
@@ -348,8 +338,6 @@ for (index, variant) in variants.enumerated() {
         String(format: "%02d-%@.png", index + 1, variant.0)
     )
     try renderVariant(
-        number: index + 1,
-        name: variant.0.replacingOccurrences(of: "-", with: " "),
         dark: variant.1,
         draw: variant.2,
         to: url
@@ -443,15 +431,6 @@ for index in stride(from: 0, through: 1200, by: 120) {
 }
 
 NSAttributedString(
-    string: "03 / LISSAJOUS",
-    attributes: [
-        .font: NSFont.monospacedSystemFont(ofSize: 22, weight: .medium),
-        .foregroundColor: paper.withAlphaComponent(0.58),
-        .kern: 2.0,
-    ]
-).draw(at: NSPoint(x: 112, y: 1090))
-
-NSAttributedString(
     string: "Cadence",
     attributes: [
         .font: NSFont.systemFont(ofSize: 108, weight: .semibold),
@@ -478,6 +457,14 @@ guard let thumbnailData = thumbnailBitmap.representation(using: .png, properties
 }
 try thumbnailData.write(to: thumbnailURL)
 
+let gumroadAssetDirectory = outputDirectory.deletingLastPathComponent()
+let gumroadCoverURL = gumroadAssetDirectory.appendingPathComponent("cadence-cover.png")
+let gumroadThumbnailURL = gumroadAssetDirectory.appendingPathComponent("cadence-thumbnail.png")
+try Data(contentsOf: outputURLs[2]).write(to: gumroadCoverURL, options: .atomic)
+try thumbnailData.write(to: gumroadThumbnailURL, options: .atomic)
+
 print("Generated \(outputURLs.count) variants in \(outputDirectory.path)")
 print("Contact sheet: \(contactURL.path)")
 print("Lissajous thumbnail: \(thumbnailURL.path)")
+print("Gumroad cover: \(gumroadCoverURL.path)")
+print("Gumroad thumbnail: \(gumroadThumbnailURL.path)")
