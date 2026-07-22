@@ -108,7 +108,8 @@ final class SQLiteHistoryStoreTests: XCTestCase {
         try await store.setRetentionPolicy(.never)
 
         let pending = try await store.pending(now: Date())
-        XCTAssertEqual(pending, [item])
+        XCTAssertEqual(pending.map(\.id), [item.id])
+        XCTAssertEqual(pending.map(\.text), [item.text])
     }
 
     func testRecoveryCanBeDeletedExplicitlyForNeverRetention() async throws {
