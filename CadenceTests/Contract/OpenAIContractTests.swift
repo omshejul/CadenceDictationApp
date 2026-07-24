@@ -19,7 +19,9 @@ final class OpenAIContractTests: XCTestCase {
                 PromptCatalog.romanizedHindiInstruction))
     }
 
+    @MainActor
     func testFR003UsesRealtimeTranscriptionIntentAndModelInTheirRequiredPositions() {
+        XCTAssertEqual(AppModel.defaultLanguage, "auto")
         XCTAssertEqual(OpenAIRealtimeTranscriber.connectionIntent, "transcription")
         XCTAssertEqual(OpenAIRealtimeTranscriber.transcriptionModel, "gpt-realtime-whisper")
         XCTAssertEqual(OpenAIRealtimeTranscriber.finalTranscriptionModel, "gpt-4o-transcribe")

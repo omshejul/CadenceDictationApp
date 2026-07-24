@@ -294,6 +294,45 @@ final class DictationCoordinatorTests: XCTestCase {
         }
     }
 
+    func testProviderFailureRecoversUsablePartialTranscript() async throws {
+        let recovery = MemoryRecoveryStore()
+        let coordinator = DictationCoordinator(
+            audio: FakeAudio(), transcriber: PartialFailureTranscriber(),
+            cleaner: FakeCleaner(), context: FakeContext(),
+            inserter: FakeInserter(confirmed: true), history: MemoryHistoryStore(),
+            recovery: recovery)
+
+        await coordinator.start()
+        await coordinator.stop()
+
+        guard case .recoverableFailure = await waitForTerminal(coordinator) else {
+            return XCTFail("Expected the partial transcript to be recovered")
+        }
+        let recovered = try await recovery.pending(now: Date()).first?.text
+        XCTAssertEqual(recovered, "usable partial words")
+    }
+
+    func testCancellationRecoversWordsAlreadyReceived() async throws {
+        let recovery = MemoryRecoveryStore()
+        let coordinator = DictationCoordinator(
+            audio: FakeAudio(), transcriber: PartialDuringRecordingTranscriber(),
+            cleaner: FakeCleaner(), context: FakeContext(),
+            inserter: FakeInserter(confirmed: true), history: MemoryHistoryStore(),
+            recovery: recovery)
+
+        await coordinator.start()
+        for _ in 0..<50 where await coordinator.partialTranscript.isEmpty {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        await coordinator.cancel()
+
+        guard case .recoverableFailure = await coordinator.state else {
+            return XCTFail("Expected cancellation to preserve received words")
+        }
+        let recovered = try await recovery.pending(now: Date()).first?.text
+        XCTAssertEqual(recovered, "words before cancellation")
+    }
+
     private func waitForTerminal(_ coordinator: DictationCoordinator) async -> DictationState {
         for _ in 0..<100 {
             let state = await coordinator.state
@@ -559,6 +598,55 @@ private actor RecoveringTranscriber: Transcribing {
         }
     }
 
+    func cancel() async {}
+}
+
+private actor PartialFailureTranscriber: Transcribing {
+    nonisolated let events: AsyncThrowingStream<TranscriptionEvent, Error>
+    private let continuation: AsyncThrowingStream<TranscriptionEvent, Error>.Continuation
+    private var sessionID: SessionID?
+
+    init() {
+        let stream = AsyncThrowingStream<TranscriptionEvent, Error>.makeStream()
+        events = stream.stream
+        continuation = stream.continuation
+    }
+
+    func startSession(configuration: TranscriptionConfiguration) async throws {
+        sessionID = configuration.sessionID
+    }
+
+    func append(_ chunk: AudioChunk) async throws { _ = chunk }
+
+    func commit() async throws {
+        guard let sessionID else { return }
+        continuation.yield(
+            .partial(sessionID, itemID: "partial", text: "usable partial words"))
+        continuation.yield(.failed(sessionID, .offline))
+    }
+
+    func cancel() async {}
+}
+
+private actor PartialDuringRecordingTranscriber: Transcribing {
+    nonisolated let events: AsyncThrowingStream<TranscriptionEvent, Error>
+    private let continuation: AsyncThrowingStream<TranscriptionEvent, Error>.Continuation
+
+    init() {
+        let stream = AsyncThrowingStream<TranscriptionEvent, Error>.makeStream()
+        events = stream.stream
+        continuation = stream.continuation
+    }
+
+    func startSession(configuration: TranscriptionConfiguration) async throws {
+        continuation.yield(
+            .partial(
+                configuration.sessionID, itemID: "partial",
+                text: "words before cancellation"))
+    }
+
+    func append(_ chunk: AudioChunk) async throws { _ = chunk }
+    func commit() async throws {}
     func cancel() async {}
 }
 

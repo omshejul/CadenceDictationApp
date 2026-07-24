@@ -145,7 +145,7 @@ actor DictationCoordinator {
 
     func cancel() async {
         let id = state.sessionID
-        let completedText = transcript.final
+        let completedText = transcript.bestEffort.trimmed
         finalizeTask?.cancel()
         finalizeTask = nil
         await audio.stop()
@@ -221,14 +221,15 @@ actor DictationCoordinator {
             if case .committing = state { scheduleFinalize(for: id) }
             if case .recovering = state { scheduleFinalize(for: id) }
         case .failed(_, let error):
-            if error == .cancelled, transcript.bestEffort.trimmed.isEmpty {
+            let bestEffort = transcript.bestEffort.trimmed
+            if error == .cancelled, bestEffort.isEmpty {
                 await finishEmptySession(id: id)
                 return
             }
-            if transcript.final.isEmpty {
+            if bestEffort.isEmpty {
                 state = .fatalFailure(id, error)
             } else {
-                await recover(id: id, text: transcript.final, reason: .networkFailure)
+                await recover(id: id, text: bestEffort, reason: .networkFailure)
             }
         }
     }

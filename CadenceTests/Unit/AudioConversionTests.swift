@@ -72,6 +72,7 @@ final class AudioConversionTests: XCTestCase {
         let text = try XCTUnwrap(String(data: body, encoding: .utf8))
 
         XCTAssertFalse(text.contains("name=\"language\""))
+        XCTAssertTrue(text.contains(OpenAIHighAccuracyTranscriber.autoLanguagePrompt))
     }
 
     func testHighAccuracyTranscriberRequestsRomanizedHindi() throws {
@@ -102,23 +103,42 @@ final class AudioConversionTests: XCTestCase {
         XCTAssertFalse(TranscriptScriptPolicy.containsArabic(result))
     }
 
-    func testEnglishRejectsArabicScriptAndRomanizedWrongLanguage() {
-        XCTAssertNil(
-            TranscriptionLanguagePolicy.normalizedIfAccepted(
-                "کیا یہ تمام معاہدوں کے لیے کام کرے گا",
-                requestedLanguage: "en"))
-        XCTAssertNil(
-            TranscriptionLanguagePolicy.normalizedIfAccepted(
-                "Kya yeh tamam muahidon ke liye kaam kare ga",
-                requestedLanguage: "en"))
+    func testArabicScriptIsNormalizedWithoutDiscardingTheTranscript() {
+        let normalized = TranscriptionLanguagePolicy.normalize(
+            "کیا یہ تمام معاہدوں کے لیے کام کرے گا")
+
+        XCTAssertFalse(normalized.isEmpty)
+        XCTAssertFalse(TranscriptScriptPolicy.containsArabic(normalized))
+        XCTAssertEqual(
+            TranscriptionLanguagePolicy.normalize(
+                "Kya yeh tamam muahidon ke liye kaam kare ga"),
+            "Kya yeh tamam muahidon ke liye kaam kare ga")
     }
 
-    func testHindiAcceptsLatinScriptWithoutTreatingItAsEnglish() {
+    func testHindiLatinScriptIsUnchanged() {
         XCTAssertEqual(
-            TranscriptionLanguagePolicy.normalizedIfAccepted(
-                "Kya yeh sabhi agreements ke liye kaam karega",
-                requestedLanguage: "hi"),
+            TranscriptionLanguagePolicy.normalize(
+                "Kya yeh sabhi agreements ke liye kaam karega"),
             "Kya yeh sabhi agreements ke liye kaam karega")
+    }
+
+    func testSupportedLatinLanguagesAreAcceptedWithoutHeuristicGuessing() {
+        let samples = [
+            ("es", "¿Funcionará esto con todos los acuerdos?"),
+            ("fr", "Est-ce que cela fonctionnera pour tous les accords ?"),
+            ("de", "Funktioniert das für alle Vereinbarungen?"),
+        ]
+
+        for (_, text) in samples {
+            XCTAssertEqual(TranscriptionLanguagePolicy.normalize(text), text)
+        }
+    }
+
+    func testNormalizationNeverFailsForUnexpectedScripts() {
+        let result = TranscriptionLanguagePolicy.normalize("کیا یہ کام کرے گا")
+
+        XCTAssertFalse(result.isEmpty)
+        XCTAssertFalse(TranscriptScriptPolicy.containsArabic(result))
     }
 
     func testSilentAudioCannotBecomeAHallucinatedTranscript() {

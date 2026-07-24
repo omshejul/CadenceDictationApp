@@ -240,20 +240,14 @@ actor OpenAIRealtimeTranscriber: Transcribing {
                     case .final(_, let itemID, let text):
                         guard !deliveredFinal else { continue }
                         realtimeFinished = true
-                        if let normalized = TranscriptionLanguagePolicy.normalizedIfAccepted(
-                            text, requestedLanguage: configuration?.language ?? "auto"),
-                            !normalized.isEmpty
-                        {
+                        let normalized = TranscriptionLanguagePolicy.normalize(text)
+                        if !normalized.isEmpty {
                             realtimeCandidate = (itemID, normalized)
                         }
                         deliverRealtimeCandidateIfAccuracyFailed()
-                    case .partial(_, _, let text):
-                        guard
-                            TranscriptionLanguagePolicy.acceptsPartial(
-                                text, requestedLanguage: configuration?.language ?? "auto")
-                        else { continue }
+                    case .partial:
                         continuation.yield(event)
-                    case .failed where didCommit:
+                    case .failed:
                         if case .failed(_, let error) = event {
                             recordRealtimeFailure(error)
                         }
@@ -324,6 +318,7 @@ actor OpenAIRealtimeTranscriber: Transcribing {
     private func recordRealtimeFailure(_ error: CadenceError) {
         realtimeFinished = true
         connectionError = error
+        isReady = false
         deliverRealtimeCandidateIfAccuracyFailed()
     }
 
@@ -352,12 +347,12 @@ actor OpenAIRealtimeTranscriber: Transcribing {
     }
 
     private func beginReconnectIfAllowed() {
-        guard !didCommit, !isReconnecting, let configuration else {
-            if let sessionID = configuration?.sessionID {
-                continuation.yield(.failed(sessionID, .transcriptionFailed(code: "SOCKET")))
-            }
+        guard let configuration else { return }
+        guard !didCommit else {
+            recordRealtimeFailure(.transcriptionFailed(code: "SOCKET"))
             return
         }
+        guard !isReconnecting else { return }
         isReady = false
         isReconnecting = true
         reconnectTask = Task { [weak self] in await self?.reconnect(configuration: configuration) }

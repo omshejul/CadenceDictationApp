@@ -246,9 +246,5 @@ final class AppModel: ObservableObject {
             ?? .keep
     }
 
-    private static var defaultLanguage: String {
-        let supported = Set(["en", "hi", "es", "fr", "de"])
-        let code = Locale.current.language.languageCode?.identifier ?? "en"
-        return supported.contains(code) ? code : "en"
-    }
+    static let defaultLanguage = "auto"
 }

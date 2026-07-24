@@ -61,11 +61,16 @@ struct CapsuleView: View {
         switch error {
         case .microphoneDenied: "Allow microphone access in Cadence"
         case .microphoneUnavailable: "Microphone unavailable — try again"
+        case .accessibilityDenied: "Allow Accessibility access in Cadence"
         case .missingCredential, .invalidCredential, .insufficientProviderAccess:
             "Check the API key in Cadence"
         case .offline: "You’re offline — try again"
         case .rateLimited: "Rate limited — try again shortly"
-        default: "Couldn’t transcribe — open Cadence"
+        case .providerUnavailable: "Transcription service unavailable — try again"
+        case .transcriptionFailed: "No transcript returned — try again"
+        case .cleanupFailed: "Formatting failed — raw text preserved"
+        case .persistenceFailed: "Couldn’t access Cadence data — open Cadence"
+        case .cancelled: "Dictation cancelled"
         }
     }
 

@@ -4,6 +4,8 @@ struct OpenAIHighAccuracyTranscriber: Sendable {
     static let model = "gpt-4o-transcribe"
     static let timeout: TimeInterval = 10
     static let temperature = "0"
+    static let autoLanguagePrompt =
+        "Transcribe in the language being spoken. Do not translate or switch languages. Use Latin letters for Hindi or Urdu."
     static let englishPrompt =
         "The speaker is speaking English. Transcribe in English using Latin letters. Do not translate or switch languages."
     static let romanizedHindiPrompt =
@@ -60,12 +62,7 @@ struct OpenAIHighAccuracyTranscriber: Sendable {
                         model: Self.model, operation: "final transcription",
                         costPicodollars: cost))
             }
-            guard
-                let text = TranscriptionLanguagePolicy.normalizedIfAccepted(
-                    response.text, requestedLanguage: language)
-            else {
-                throw CadenceError.transcriptionFailed(code: "LANGUAGE")
-            }
+            let text = TranscriptionLanguagePolicy.normalize(response.text)
             return TranscriptEvidenceFilter.accepts(text, evidence: evidence) ? text : ""
         case 401:
             throw CadenceError.invalidCredential
@@ -122,6 +119,7 @@ struct OpenAIHighAccuracyTranscriber: Sendable {
 
     static func transcriptionPrompt(language: String) -> String? {
         switch language {
+        case "auto": autoLanguagePrompt
         case "en": englishPrompt
         case "hi": romanizedHindiPrompt
         default: nil
