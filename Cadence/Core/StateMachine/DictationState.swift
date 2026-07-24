@@ -5,7 +5,7 @@ enum DictationState: Equatable, Sendable {
     case preparing(SessionID)
     case listening(SessionID, startedAt: ContinuousClock.Instant)
     case committing(SessionID)
-    case recovering(SessionID)
+    case transcribing(SessionID)
     case cleaning(SessionID, raw: String)
     case inserting(SessionID, final: String)
     case noSpeech(SessionID)
@@ -16,7 +16,7 @@ enum DictationState: Equatable, Sendable {
     var sessionID: SessionID? {
         switch self {
         case .idle: nil
-        case .preparing(let id), .listening(let id, _), .committing(let id), .recovering(let id),
+        case .preparing(let id), .listening(let id, _), .committing(let id), .transcribing(let id),
             .cleaning(let id, _), .inserting(let id, _), .noSpeech(let id), .succeeded(let id, _),
             .recoverableFailure(let id, _):
             id
@@ -26,7 +26,14 @@ enum DictationState: Equatable, Sendable {
 
     var isActive: Bool {
         switch self {
-        case .preparing, .listening, .committing, .recovering, .cleaning, .inserting: true
+        case .preparing, .listening, .committing, .transcribing, .cleaning, .inserting: true
+        default: false
+        }
+    }
+
+    var isProcessing: Bool {
+        switch self {
+        case .preparing, .committing, .transcribing, .cleaning, .inserting: true
         default: false
         }
     }
@@ -47,10 +54,10 @@ enum DictationState: Equatable, Sendable {
         case .idle: "Ready"
         case .preparing: "Starting microphone"
         case .listening: "Listening"
-        case .committing: "Finishing transcript"
-        case .recovering: "Recovering speech"
-        case .cleaning: "Cleaning up"
-        case .inserting: "Inserting"
+        case .committing: "Finalizing recording"
+        case .transcribing: "Transcribing audio"
+        case .cleaning: "Post-processing with Luna"
+        case .inserting: "Pasting into your app"
         case .noSpeech: "No speech detected"
         case .succeeded(_, let count): "Inserted \(count) words"
         case .recoverableFailure(_, let reason):

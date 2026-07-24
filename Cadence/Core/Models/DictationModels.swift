@@ -77,7 +77,7 @@ struct TranscriptionConfiguration: Equatable, Sendable {
 
 enum TranscriptionEvent: Equatable, Sendable {
     case connected(SessionID)
-    case recovering(SessionID)
+    case finalTranscriptionStarted(SessionID)
     case itemCreated(SessionID, itemID: String, previousItemID: String?)
     case partial(SessionID, itemID: String, text: String)
     case final(SessionID, itemID: String, text: String)

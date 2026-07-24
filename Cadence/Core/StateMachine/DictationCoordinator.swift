@@ -244,8 +244,8 @@ actor DictationCoordinator {
         switch event {
         case .connected:
             break
-        case .recovering:
-            if case .committing = state { state = .recovering(id) }
+        case .finalTranscriptionStarted:
+            if case .committing = state { state = .transcribing(id) }
         case .itemCreated(_, let itemID, let previousItemID):
             transcript.record(itemID, after: previousItemID)
         case .partial(_, let itemID, let text):
@@ -253,7 +253,7 @@ actor DictationCoordinator {
         case .final(_, let itemID, let text):
             transcript.setFinal(text, itemID: itemID)
             if case .committing = state { scheduleFinalize(for: id) }
-            if case .recovering = state { scheduleFinalize(for: id) }
+            if case .transcribing = state { scheduleFinalize(for: id) }
         case .failed(_, let error):
             let bestEffort = transcript.bestEffort.trimmed
             if error == .cancelled, bestEffort.isEmpty {
@@ -357,7 +357,7 @@ actor DictationCoordinator {
     private func commitTimedOut(id: SessionID) async {
         guard state.sessionID == id else { return }
         switch state {
-        case .committing, .recovering: break
+        case .committing, .transcribing: break
         default: return
         }
         guard !transcript.bestEffort.trimmed.isEmpty else {
@@ -504,8 +504,9 @@ private struct TranscriptBuffer {
 extension TranscriptionEvent {
     fileprivate var sessionID: SessionID {
         switch self {
-        case .connected(let id), .recovering(let id), .itemCreated(let id, _, _), .partial(let id, _, _),
-            .final(let id, _, _), .failed(let id, _):
+        case .connected(let id), .finalTranscriptionStarted(let id),
+            .itemCreated(let id, _, _), .partial(let id, _, _), .final(let id, _, _),
+            .failed(let id, _):
             id
         }
     }

@@ -273,7 +273,7 @@ actor OpenAIRealtimeTranscriber: Transcribing {
     private func startHighAccuracyTranscription() {
         guard highAccuracyTask == nil, !deliveredFinal, didCommit, let configuration else { return }
         let chunks = bufferedChunks
-        continuation.yield(.recovering(configuration.sessionID))
+        continuation.yield(.finalTranscriptionStarted(configuration.sessionID))
         highAccuracyTask = Task { [weak self] in
             await self?.runHighAccuracyTranscription(chunks: chunks, configuration: configuration)
         }

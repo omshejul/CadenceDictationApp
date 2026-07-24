@@ -300,8 +300,8 @@ final class DictationCoordinatorTests: XCTestCase {
         }
     }
 
-    func testHighAccuracyFinalizationIsVisibleWhileItRuns() async {
-        let transcriber = RecoveringTranscriber()
+    func testHighAccuracyTranscriptionIsVisibleWhileItRuns() async {
+        let transcriber = FinalTranscriptionTranscriber()
         let coordinator = DictationCoordinator(
             audio: FakeAudio(), transcriber: transcriber, cleaner: FakeCleaner(),
             context: FakeContext(), inserter: FakeInserter(confirmed: true),
@@ -310,16 +310,41 @@ final class DictationCoordinatorTests: XCTestCase {
         await coordinator.start()
         await coordinator.stop()
         for _ in 0..<50 {
-            if case .recovering = await coordinator.state { break }
+            if case .transcribing = await coordinator.state { break }
             try? await Task.sleep(for: .milliseconds(2))
         }
-        guard case .recovering = await coordinator.state else {
+        guard case .transcribing = await coordinator.state else {
             return XCTFail("Expected visible high-accuracy finalization state")
         }
 
         await transcriber.finish(text: "recovered foreground speech")
         guard case .succeeded = await waitForTerminal(coordinator) else {
             return XCTFail("Expected recovered speech to finish normally")
+        }
+    }
+
+    func testLunaPostProcessingIsVisibleWhileItRuns() async {
+        let cleaner = GatedCleaner()
+        let coordinator = DictationCoordinator(
+            audio: FakeAudio(), transcriber: FakeTranscriber(finalText: "hello cadence"),
+            cleaner: cleaner, context: FakeContext(), inserter: FakeInserter(confirmed: true),
+            history: MemoryHistoryStore(), recovery: MemoryRecoveryStore())
+
+        await coordinator.start(postProcessingEnabled: true)
+        await coordinator.stop()
+        for _ in 0..<100 {
+            if case .cleaning = await coordinator.state { break }
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        let processingState = await coordinator.state
+        guard case .cleaning = processingState else {
+            return XCTFail("Expected visible Luna post-processing state")
+        }
+        XCTAssertEqual(processingState.statusText, "Post-processing with Luna")
+
+        await cleaner.finish()
+        guard case .succeeded = await waitForTerminal(coordinator) else {
+            return XCTFail("Expected post-processing to finish normally")
         }
     }
 
@@ -698,7 +723,7 @@ private actor EmptyCommitTranscriber: Transcribing {
     func cancel() async {}
 }
 
-private actor RecoveringTranscriber: Transcribing {
+private actor FinalTranscriptionTranscriber: Transcribing {
     nonisolated let events: AsyncThrowingStream<TranscriptionEvent, Error>
     private let continuation: AsyncThrowingStream<TranscriptionEvent, Error>.Continuation
     private var sessionID: SessionID?
@@ -716,7 +741,7 @@ private actor RecoveringTranscriber: Transcribing {
     func append(_ chunk: AudioChunk) async throws { _ = chunk }
 
     func commit() async throws {
-        if let sessionID { continuation.yield(.recovering(sessionID)) }
+        if let sessionID { continuation.yield(.finalTranscriptionStarted(sessionID)) }
     }
 
     func finish(text: String) {
@@ -790,6 +815,22 @@ private actor CountingCleaner: CleaningUp {
     func clean(_ request: CleanupRequest) async throws -> CleanupResult {
         callCount += 1
         return CleanupResult(text: "processed", usedFallback: false, promptVersion: "test")
+    }
+}
+
+private actor GatedCleaner: CleaningUp {
+    private var continuation: CheckedContinuation<Void, Never>?
+
+    func clean(_ request: CleanupRequest) async throws -> CleanupResult {
+        await withCheckedContinuation { continuation in
+            self.continuation = continuation
+        }
+        return CleanupResult(text: request.transcript, usedFallback: false, promptVersion: "test")
+    }
+
+    func finish() {
+        continuation?.resume()
+        continuation = nil
     }
 }
 

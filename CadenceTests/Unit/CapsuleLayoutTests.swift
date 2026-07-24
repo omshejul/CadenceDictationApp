@@ -50,6 +50,46 @@ final class CapsuleLayoutTests: XCTestCase {
         XCTAssertEqual(frame.minY, 24, accuracy: 0.001)
     }
 
+    func testProcessingStateTakesPriorityOverStalePreviewText() {
+        let id = SessionID()
+
+        XCTAssertEqual(
+            CapsulePresentation.text(
+                state: .committing(id),
+                partialTranscript: "A visible live preview",
+                statusMessage: "Finalizing recording"),
+            "Finalizing recording…")
+        XCTAssertEqual(
+            CapsulePresentation.text(
+                state: .transcribing(id),
+                partialTranscript: "A visible live preview",
+                statusMessage: "Transcribing audio"),
+            "Transcribing audio…")
+        XCTAssertEqual(
+            CapsulePresentation.text(
+                state: .cleaning(id, raw: "A visible live preview"),
+                partialTranscript: "A visible live preview",
+                statusMessage: "Post-processing with Luna"),
+            "Post-processing with Luna…")
+        XCTAssertEqual(
+            CapsulePresentation.text(
+                state: .inserting(id, final: "A visible live preview"),
+                partialTranscript: "A visible live preview",
+                statusMessage: "Pasting into your app"),
+            "Pasting into your app…")
+    }
+
+    func testListeningStateContinuesToShowLivePreview() {
+        let preview = "This is appearing as I speak"
+
+        XCTAssertEqual(
+            CapsulePresentation.text(
+                state: .listening(SessionID(), startedAt: .now),
+                partialTranscript: preview,
+                statusMessage: "Listening"),
+            preview)
+    }
+
     @MainActor
     private func fittedSize(text: String) -> CGSize {
         let view = CapsuleContent(text: text) {

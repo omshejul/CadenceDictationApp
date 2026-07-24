@@ -20,6 +20,12 @@ struct CapsuleView: View {
                         .foregroundStyle(CadenceTheme.accent)
                 } else if case .succeeded = model.dictationState {
                     SuccessIndicator()
+                } else if model.dictationState.isProcessing {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(CadenceTheme.accent)
+                        .frame(width: CapsuleContentLayout.iconWidth)
+                        .accessibilityHidden(true)
                 } else {
                     Image(systemName: icon)
                         .foregroundStyle(color)
@@ -43,21 +49,62 @@ struct CapsuleView: View {
     }
 
     private var displayText: String {
-        if !model.partialTranscript.isEmpty { return model.partialTranscript }
-        return switch model.dictationState {
-        case .preparing: "Starting…"
-        case .listening: "Listening"
-        case .committing: "Finishing…"
-        case .recovering: "Recovering speech…"
-        case .cleaning: "Cleaning up…"
-        case .inserting: "Pasting…"
-        case .recoverableFailure: "Text saved — open Cadence to retry"
-        case .fatalFailure(_, let error): fatalMessage(error)
-        default: model.statusMessage
+        CapsulePresentation.text(
+            state: model.dictationState,
+            partialTranscript: model.partialTranscript,
+            statusMessage: model.statusMessage)
+    }
+
+    private var icon: String {
+        switch model.dictationState {
+        case .idle: "mic"
+        case .preparing: "circle.dotted"
+        case .listening: "waveform"
+        case .committing, .transcribing, .cleaning, .inserting: "ellipsis"
+        case .noSpeech: "waveform.slash"
+        case .succeeded: "checkmark.circle.fill"
+        case .recoverableFailure: "exclamationmark.triangle.fill"
+        case .fatalFailure: "xmark.octagon.fill"
         }
     }
 
-    private func fatalMessage(_ error: CadenceError) -> String {
+    private var color: Color {
+        switch model.dictationState {
+        case .recoverableFailure: .orange
+        case .fatalFailure: .red
+        default: CadenceTheme.accent
+        }
+    }
+}
+
+enum CapsulePresentation {
+    static func text(
+        state: DictationState,
+        partialTranscript: String,
+        statusMessage: String
+    ) -> String {
+        switch state {
+        case .listening where !partialTranscript.isEmpty:
+            partialTranscript
+        case .preparing:
+            "Starting microphone…"
+        case .listening:
+            "Listening"
+        case .committing:
+            "Finalizing recording…"
+        case .transcribing:
+            "Transcribing audio…"
+        case .cleaning:
+            "Post-processing with Luna…"
+        case .inserting:
+            "Pasting into your app…"
+        case .recoverableFailure: "Text saved — open Cadence to retry"
+        case .fatalFailure(_, let error): fatalMessage(error)
+        default: statusMessage
+        }
+    }
+
+    static func fatalMessage(_ error: CadenceError) -> String {
         switch error {
         case .microphoneDenied: "Allow microphone access in Cadence"
         case .microphoneUnavailable: "Microphone unavailable — try again"
@@ -73,28 +120,6 @@ struct CapsuleView: View {
         case .cancelled: "Dictation cancelled"
         }
     }
-
-    private var icon: String {
-        switch model.dictationState {
-        case .idle: "mic"
-        case .preparing: "circle.dotted"
-        case .listening: "waveform"
-        case .committing, .recovering, .cleaning, .inserting: "ellipsis"
-        case .noSpeech: "waveform.slash"
-        case .succeeded: "checkmark.circle.fill"
-        case .recoverableFailure: "exclamationmark.triangle.fill"
-        case .fatalFailure: "xmark.octagon.fill"
-        }
-    }
-
-    private var color: Color {
-        switch model.dictationState {
-        case .recoverableFailure: .orange
-        case .fatalFailure: .red
-        default: CadenceTheme.accent
-        }
-    }
-
 }
 
 private struct CapsuleGlassEffect: ViewModifier {
