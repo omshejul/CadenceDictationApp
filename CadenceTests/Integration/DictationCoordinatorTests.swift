@@ -187,6 +187,35 @@ final class DictationCoordinatorTests: XCTestCase {
         }
     }
 
+    func testFR003CommitWaitsForFinalCapturedChunkToReachTranscriber() async {
+        let audio = StopDrainAudio()
+        let probe = DrainOrderingProbe()
+        let coordinator = DictationCoordinator(
+            audio: audio, transcriber: DrainOrderingTranscriber(probe: probe),
+            cleaner: FakeCleaner(), context: FakeContext(),
+            inserter: FakeInserter(confirmed: true), history: MemoryHistoryStore(),
+            recovery: MemoryRecoveryStore())
+
+        await coordinator.start()
+        let stopTask = Task { await coordinator.stop() }
+        for _ in 0..<100 where !(await probe.appendStarted) {
+            try? await Task.sleep(for: .milliseconds(2))
+        }
+
+        let appendStarted = await probe.appendStarted
+        let commitCalledBeforeRelease = await probe.commitCalled
+        XCTAssertTrue(appendStarted)
+        XCTAssertFalse(commitCalledBeforeRelease)
+
+        await probe.releaseAppend()
+        await stopTask.value
+        guard case .succeeded = await waitForTerminal(coordinator) else {
+            return XCTFail("Expected the drained session to succeed")
+        }
+        let committedBeforeAppendFinished = await probe.committedBeforeAppendFinished
+        XCTAssertFalse(committedBeforeAppendFinished)
+    }
+
     func testFR001ConcurrentStartsCreateOnlyOneSession() async throws {
         let transcriber = FakeTranscriber(finalText: "hello cadence")
         let coordinator = DictationCoordinator(
@@ -356,13 +385,14 @@ private final class FakeAudio: @unchecked Sendable, AudioCapturing {
         _ = sessionID
         _ = deviceID
     }
-    func stop() async {}
+    func stop() async -> AudioCaptureCheckpoint? { nil }
 }
 
 private final class EmittingAudio: @unchecked Sendable, AudioCapturing {
     let levels: AsyncStream<AudioLevel>
     let chunks: AsyncThrowingStream<AudioChunk, Error>
     private let continuation: AsyncThrowingStream<AudioChunk, Error>.Continuation
+    private var sessionID: SessionID?
 
     init() {
         levels = AsyncStream { $0.finish() }
@@ -373,11 +403,108 @@ private final class EmittingAudio: @unchecked Sendable, AudioCapturing {
 
     func start(sessionID: SessionID, deviceID: String?) async throws {
         _ = deviceID
+        self.sessionID = sessionID
         continuation.yield(
             AudioChunk(sessionID: sessionID, sequence: 1, pcm16: Data(repeating: 1, count: 32)))
     }
 
-    func stop() async {}
+    func stop() async -> AudioCaptureCheckpoint? {
+        sessionID.map { AudioCaptureCheckpoint(sessionID: $0, finalSequence: 1) }
+    }
+}
+
+private actor StopDrainAudio: AudioCapturing {
+    nonisolated let levels = AsyncStream<AudioLevel> { $0.finish() }
+    nonisolated let chunks: AsyncThrowingStream<AudioChunk, Error>
+    private let continuation: AsyncThrowingStream<AudioChunk, Error>.Continuation
+    private var sessionID: SessionID?
+    private var didEmitFinalChunk = false
+
+    init() {
+        let stream = AsyncThrowingStream<AudioChunk, Error>.makeStream()
+        chunks = stream.stream
+        continuation = stream.continuation
+    }
+
+    func start(sessionID: SessionID, deviceID: String?) async throws {
+        _ = deviceID
+        self.sessionID = sessionID
+        didEmitFinalChunk = false
+    }
+
+    func stop() async -> AudioCaptureCheckpoint? {
+        guard let sessionID else { return nil }
+        let shouldEmit = !didEmitFinalChunk
+        didEmitFinalChunk = true
+        if shouldEmit {
+            continuation.yield(
+                AudioChunk(
+                    sessionID: sessionID, sequence: 1,
+                    pcm16: Data(repeating: 1, count: 32)))
+        }
+        return AudioCaptureCheckpoint(sessionID: sessionID, finalSequence: 1)
+    }
+}
+
+private actor DrainOrderingProbe {
+    private(set) var appendStarted = false
+    private(set) var appendFinished = false
+    private(set) var commitCalled = false
+    private(set) var committedBeforeAppendFinished = false
+    private var appendReleased = false
+    private var appendContinuation: CheckedContinuation<Void, Never>?
+
+    func waitDuringAppend() async {
+        appendStarted = true
+        if !appendReleased {
+            await withCheckedContinuation { appendContinuation = $0 }
+        }
+        appendFinished = true
+    }
+
+    func releaseAppend() {
+        appendReleased = true
+        appendContinuation?.resume()
+        appendContinuation = nil
+    }
+
+    func recordCommit() {
+        commitCalled = true
+        committedBeforeAppendFinished = !appendFinished
+    }
+}
+
+private actor DrainOrderingTranscriber: Transcribing {
+    nonisolated let events: AsyncThrowingStream<TranscriptionEvent, Error>
+    private let continuation: AsyncThrowingStream<TranscriptionEvent, Error>.Continuation
+    private let probe: DrainOrderingProbe
+    private var sessionID: SessionID?
+
+    init(probe: DrainOrderingProbe) {
+        self.probe = probe
+        let stream = AsyncThrowingStream<TranscriptionEvent, Error>.makeStream()
+        events = stream.stream
+        continuation = stream.continuation
+    }
+
+    func startSession(configuration: TranscriptionConfiguration) async throws {
+        sessionID = configuration.sessionID
+    }
+
+    func append(_ chunk: AudioChunk) async throws {
+        _ = chunk
+        await probe.waitDuringAppend()
+    }
+
+    func commit() async throws {
+        await probe.recordCommit()
+        if let sessionID {
+            continuation.yield(
+                .final(sessionID, itemID: "final", text: "complete drained transcript"))
+        }
+    }
+
+    func cancel() async {}
 }
 
 private actor AudioStartProbe {
@@ -398,7 +525,7 @@ private final class ProbedAudio: @unchecked Sendable, AudioCapturing {
         await probe.markStarted()
     }
 
-    func stop() async {}
+    func stop() async -> AudioCaptureCheckpoint? { nil }
 }
 
 private actor AudioStartGate {
@@ -431,7 +558,7 @@ private final class GatedStartAudio: @unchecked Sendable, AudioCapturing {
         await gate.wait()
     }
 
-    func stop() async {}
+    func stop() async -> AudioCaptureCheckpoint? { nil }
 }
 
 private actor FakeTranscriber: Transcribing {

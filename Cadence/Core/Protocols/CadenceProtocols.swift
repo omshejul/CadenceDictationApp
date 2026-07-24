@@ -4,7 +4,10 @@ protocol AudioCapturing: Sendable {
     var levels: AsyncStream<AudioLevel> { get }
     var chunks: AsyncThrowingStream<AudioChunk, Error> { get }
     func start(sessionID: SessionID, deviceID: String?) async throws
-    func stop() async
+    /// Stops capture and returns the last chunk sequence emitted for the active session.
+    ///
+    /// Consumers must drain through this checkpoint before committing transcription.
+    func stop() async -> AudioCaptureCheckpoint?
 }
 
 protocol Transcribing: Sendable {

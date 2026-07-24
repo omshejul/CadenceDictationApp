@@ -21,6 +21,8 @@ actor DictationCoordinator {
     private var finalizeTask: Task<Void, Never>?
     private var audioChunkCount = 0
     private var audioByteCount = 0
+    private var lastForwardedAudioSequence = 0
+    private var audioDrainWaiter: AudioDrainWaiter?
     private var isStarting = false
     private var stopRequestedDuringStart: SessionID?
 
@@ -68,6 +70,8 @@ actor DictationCoordinator {
         transcript.reset()
         audioChunkCount = 0
         audioByteCount = 0
+        lastForwardedAudioSequence = 0
+        releaseAudioDrainWaiter(success: false)
         completedSessionID = nil
         stopRequestedDuringStart = nil
         let id = SessionID()
@@ -84,7 +88,7 @@ actor DictationCoordinator {
                     sessionID: id, language: language, delay: Self.transcriptionDelay))
             try await audio.start(sessionID: id, deviceID: deviceID)
             guard case .preparing(let current) = state, current == id else {
-                await audio.stop()
+                _ = await audio.stop()
                 await transcriber.cancel()
                 return
             }
@@ -95,11 +99,11 @@ actor DictationCoordinator {
                 await commit(sessionID: id)
             }
         } catch let error as CadenceError {
-            await audio.stop()
+            _ = await audio.stop()
             await transcriber.cancel()
             state = .fatalFailure(id, error)
         } catch {
-            await audio.stop()
+            _ = await audio.stop()
             await transcriber.cancel()
             state = .fatalFailure(id, .transcriptionFailed(code: "START"))
         }
@@ -132,7 +136,9 @@ actor DictationCoordinator {
     private func commit(sessionID id: SessionID) async {
         state = .committing(id)
         session?.stopRequestedAt = Date()
-        await audio.stop()
+        let checkpoint = await audio.stop()
+        guard await drainAudio(through: checkpoint, sessionID: id) else { return }
+        guard state.sessionID == id else { return }
         do {
             try await transcriber.commit()
             scheduleFinalTimeout(for: id)
@@ -148,7 +154,8 @@ actor DictationCoordinator {
         let completedText = transcript.bestEffort.trimmed
         finalizeTask?.cancel()
         finalizeTask = nil
-        await audio.stop()
+        releaseAudioDrainWaiter(success: false)
+        _ = await audio.stop()
         await transcriber.cancel()
         if let id, !completedText.isEmpty {
             await recover(id: id, text: completedText, reason: .cancelledAfterCompletion)
@@ -161,6 +168,7 @@ actor DictationCoordinator {
         guard !state.isActive else { return }
         finalizeTask?.cancel()
         finalizeTask = nil
+        releaseAudioDrainWaiter(success: false)
         state = .idle
         session = nil
         transcript.reset()
@@ -187,6 +195,32 @@ actor DictationCoordinator {
         audioChunkCount += 1
         audioByteCount += chunk.pcm16.count
         try await transcriber.append(chunk)
+        lastForwardedAudioSequence = max(lastForwardedAudioSequence, chunk.sequence)
+        if let waiter = audioDrainWaiter,
+            waiter.sessionID == sessionID,
+            lastForwardedAudioSequence >= waiter.finalSequence
+        {
+            releaseAudioDrainWaiter(success: true)
+        }
+    }
+
+    private func drainAudio(
+        through checkpoint: AudioCaptureCheckpoint?, sessionID: SessionID
+    ) async -> Bool {
+        guard let checkpoint else { return true }
+        guard checkpoint.sessionID == sessionID else { return false }
+        guard lastForwardedAudioSequence < checkpoint.finalSequence else { return true }
+        return await withCheckedContinuation { continuation in
+            audioDrainWaiter = AudioDrainWaiter(
+                sessionID: sessionID,
+                finalSequence: checkpoint.finalSequence,
+                continuation: continuation)
+        }
+    }
+
+    private func releaseAudioDrainWaiter(success: Bool) {
+        audioDrainWaiter?.continuation.resume(returning: success)
+        audioDrainWaiter = nil
     }
 
     private func observeEventsIfNeeded() {
@@ -334,7 +368,7 @@ actor DictationCoordinator {
     }
 
     private func finishEmptySession(id: SessionID) async {
-        await audio.stop()
+        _ = await audio.stop()
         finalizeTask?.cancel()
         finalizeTask = nil
         await transcriber.cancel()
@@ -351,19 +385,26 @@ actor DictationCoordinator {
 
     private func audioStreamFailed() async {
         chunkTask = nil
+        releaseAudioDrainWaiter(success: false)
         guard let id = state.sessionID else { return }
         await streamFailed(sessionID: id, code: "AUDIO")
     }
 
     private func streamFailed(sessionID id: SessionID, code: String) async {
         guard state.sessionID == id else { return }
-        await audio.stop()
+        _ = await audio.stop()
         if transcript.bestEffort.isEmpty {
             state = .fatalFailure(id, .transcriptionFailed(code: code))
         } else {
             await recover(id: id, text: transcript.bestEffort, reason: .networkFailure)
         }
     }
+}
+
+private struct AudioDrainWaiter {
+    let sessionID: SessionID
+    let finalSequence: Int
+    let continuation: CheckedContinuation<Bool, Never>
 }
 
 private struct ActiveSession {

@@ -22,7 +22,7 @@ final class AVAudioCaptureService: NSObject, @unchecked Sendable, AudioCapturing
 
     override init() {
         let level = AsyncStream<AudioLevel>.makeStream(bufferingPolicy: .bufferingNewest(3))
-        let chunk = AsyncThrowingStream<AudioChunk, Error>.makeStream(bufferingPolicy: .bufferingNewest(40))
+        let chunk = AsyncThrowingStream<AudioChunk, Error>.makeStream(bufferingPolicy: .unbounded)
         let input = AsyncStream<AudioInputDevice>.makeStream(bufferingPolicy: .bufferingNewest(1))
         levels = level.stream
         chunks = chunk.stream
@@ -35,7 +35,7 @@ final class AVAudioCaptureService: NSObject, @unchecked Sendable, AudioCapturing
 
     func start(sessionID: SessionID, deviceID: String?) async throws {
         guard await requestMicrophoneAccess() else { throw CadenceError.microphoneDenied }
-        await stop()
+        _ = await stop()
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             captureQueue.async { [weak self] in
                 guard let self else {
@@ -53,12 +53,23 @@ final class AVAudioCaptureService: NSObject, @unchecked Sendable, AudioCapturing
         }
     }
 
-    func stop() async {
-        lock.withLock { activeSessionID = nil }
+    func stop() async -> AudioCaptureCheckpoint? {
         await withCheckedContinuation { continuation in
             captureQueue.async { [weak self] in
-                self?.tearDownCapture()
-                continuation.resume()
+                guard let self else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                self.tearDownCapture()
+                let checkpoint = self.lock.withLock {
+                    defer { self.activeSessionID = nil }
+                    guard let sessionID = self.activeSessionID else {
+                        return nil as AudioCaptureCheckpoint?
+                    }
+                    return AudioCaptureCheckpoint(
+                        sessionID: sessionID, finalSequence: self.sequence)
+                }
+                continuation.resume(returning: checkpoint)
             }
         }
     }

@@ -56,6 +56,11 @@ struct AudioChunk: Equatable, Sendable {
     }
 }
 
+struct AudioCaptureCheckpoint: Equatable, Sendable {
+    let sessionID: SessionID
+    let finalSequence: Int
+}
+
 enum CleanupMode: String, CaseIterable, Codable, Sendable {
     case literal, balanced, polished
 }

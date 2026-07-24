@@ -21,6 +21,7 @@ actor OpenAIRealtimeTranscriber: Transcribing {
     private var isReconnecting = false
     private var deliveredFinal = false
     private var realtimeCandidate: (itemID: String, text: String)?
+    private var realtimePartialByItem: [String: String] = [:]
     private var realtimeFinished = false
     private var highAccuracyFailure: CadenceError?
 
@@ -52,6 +53,7 @@ actor OpenAIRealtimeTranscriber: Transcribing {
         didCommit = false
         deliveredFinal = false
         realtimeCandidate = nil
+        realtimePartialByItem.removeAll(keepingCapacity: true)
         realtimeFinished = false
         highAccuracyFailure = nil
         highAccuracyTask?.cancel()
@@ -120,6 +122,7 @@ actor OpenAIRealtimeTranscriber: Transcribing {
         isReconnecting = false
         deliveredFinal = false
         realtimeCandidate = nil
+        realtimePartialByItem.removeAll(keepingCapacity: false)
         realtimeFinished = false
         highAccuracyFailure = nil
     }
@@ -245,7 +248,8 @@ actor OpenAIRealtimeTranscriber: Transcribing {
                             realtimeCandidate = (itemID, normalized)
                         }
                         deliverRealtimeCandidateIfAccuracyFailed()
-                    case .partial:
+                    case .partial(_, let itemID, let text):
+                        updateRealtimeCandidate(itemID: itemID, delta: text)
                         continuation.yield(event)
                     case .failed:
                         if case .failed(_, let error) = event {
@@ -285,17 +289,12 @@ actor OpenAIRealtimeTranscriber: Transcribing {
                 !Task.isCancelled, !deliveredFinal,
                 self.configuration?.sessionID == configuration.sessionID
             else { return }
-            guard !text.trimmed.isEmpty else {
-                deliverFinal(
-                    configuration: configuration,
-                    itemID: realtimeCandidate?.itemID ?? "high-accuracy-final",
-                    text: "")
-                return
-            }
+            let reconciled = TranscriptCompletenessReconciler.reconcile(
+                authoritative: text, preview: realtimeCandidate?.text ?? "")
             deliverFinal(
                 configuration: configuration,
                 itemID: realtimeCandidate?.itemID ?? "high-accuracy-final",
-                text: text.trimmed)
+                text: reconciled)
         } catch let error as CadenceError {
             highAccuracyFailed(error, configuration: configuration)
         } catch {
@@ -320,6 +319,14 @@ actor OpenAIRealtimeTranscriber: Transcribing {
         connectionError = error
         isReady = false
         deliverRealtimeCandidateIfAccuracyFailed()
+    }
+
+    private func updateRealtimeCandidate(itemID: String, delta: String) {
+        realtimePartialByItem[itemID, default: ""] += delta
+        let normalized = TranscriptionLanguagePolicy.normalize(realtimePartialByItem[itemID] ?? "")
+        if !normalized.isEmpty {
+            realtimeCandidate = (itemID, normalized)
+        }
     }
 
     private func deliverRealtimeCandidateIfAccuracyFailed() {
