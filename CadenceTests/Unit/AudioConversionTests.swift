@@ -162,6 +162,7 @@ final class AudioConversionTests: XCTestCase {
 
         XCTAssertTrue(evidence.hasSpeechLikeDynamics)
         XCTAssertTrue(TranscriptEvidenceFilter.accepts("hello", evidence: evidence))
+        XCTAssertTrue(TranscriptEvidenceFilter.accepts("Context:", evidence: evidence))
     }
 
     func testOrdinaryShortTranscriptIsNotRejectedByNoiseHeuristic() {
@@ -170,6 +171,7 @@ final class AudioConversionTests: XCTestCase {
 
         XCTAssertTrue(TranscriptEvidenceFilter.accepts("send it now", evidence: weakEvidence))
         XCTAssertFalse(TranscriptEvidenceFilter.accepts("hello", evidence: weakEvidence))
+        XCTAssertFalse(TranscriptEvidenceFilter.accepts("Context:", evidence: weakEvidence))
     }
 
 }

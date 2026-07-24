@@ -175,7 +175,7 @@ enum TranscriptEvidenceFilter {
         let words = transcript.split(whereSeparator: { $0.isWhitespace || $0.isPunctuation })
         guard !words.isEmpty, evidence.hasAudibleSignal else { return false }
         let normalized = words.joined(separator: " ").lowercased()
-        let knownHallucinations = ["hello", "open the app", "microphone not working"]
+        let knownHallucinations = ["hello", "open the app", "microphone not working", "context"]
         if knownHallucinations.contains(normalized) { return evidence.hasSpeechLikeDynamics }
         return true
     }
