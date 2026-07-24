@@ -49,6 +49,22 @@ final class SemanticGuardTests: XCTestCase {
         )
     }
 
+    func testRejectsEnglishTranscriptTranslatedIntoRomanizedHindi() {
+        let original =
+            "Will this convert or work for all types of agreements, or only what we have selected?"
+        let protected = SemanticGuard.protect(original)
+
+        XCTAssertNil(
+            SemanticGuard.validateAndRestore(
+                candidate:
+                    "Kya koi nishchit soochi hai jise hum ek samjhaute mein jaanchte hain, ya yahan kuchh bhi ho sakta hai?",
+                original: original,
+                protected: protected,
+                mode: .balanced
+            )
+        )
+    }
+
     func testOverlappingEntityPatternsPreferTheCompleteEntity() {
         let original = "Visit https://example.com/v1/2026 and pay $42."
         let protected = SemanticGuard.protect(original)

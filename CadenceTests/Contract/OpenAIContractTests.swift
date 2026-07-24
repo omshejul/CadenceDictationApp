@@ -7,10 +7,16 @@ final class OpenAIContractTests: XCTestCase {
         XCTAssertEqual(OpenAIResponsesCleaner.cleanupModel, "gpt-5.6-luna")
         XCTAssertEqual(OpenAIResponsesCleaner.cleanupReasoningEffort, "low")
         XCTAssertEqual(OpenAIResponsesCleaner.cleanupServiceTier, "default")
-        XCTAssertEqual(PromptCatalog.cleanupVersion, "cleanup-v3")
+        XCTAssertEqual(PromptCatalog.cleanupVersion, "cleanup-v4")
         XCTAssertTrue(PromptCatalog.cleanup.contains("Correct probable homophones"))
         XCTAssertTrue(PromptCatalog.cleanup.contains("Nearby text may disambiguate vocabulary and intent"))
-        XCTAssertTrue(PromptCatalog.cleanup.contains("Romanized Hindi"))
+        XCTAssertTrue(PromptCatalog.cleanup.contains("Never translate"))
+        XCTAssertFalse(
+            PromptCatalog.cleanupInstructions(language: "en").contains(
+                PromptCatalog.romanizedHindiInstruction))
+        XCTAssertTrue(
+            PromptCatalog.cleanupInstructions(language: "hi").contains(
+                PromptCatalog.romanizedHindiInstruction))
     }
 
     func testFR003UsesRealtimeTranscriptionIntentAndModelInTheirRequiredPositions() {

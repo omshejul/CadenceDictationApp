@@ -55,7 +55,7 @@ actor OpenAIResponsesCleaner: CleaningUp {
                 serviceTier: Self.cleanupServiceTier,
                 store: false,
                 maxOutputTokens: 8_192,
-                instructions: PromptCatalog.cleanup,
+                instructions: PromptCatalog.cleanupInstructions(language: request.language),
                 input: inputString
             )
         )

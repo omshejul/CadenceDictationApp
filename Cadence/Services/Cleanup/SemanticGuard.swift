@@ -1,4 +1,5 @@
 import Foundation
+import NaturalLanguage
 
 struct ProtectedText: Equatable, Sendable {
     let text: String
@@ -81,6 +82,7 @@ enum SemanticGuard {
         let originalNegations = Set(negations.filter { containsWord($0, in: original) })
         let restoredNegations = Set(negations.filter { containsWord($0, in: restored) })
         guard originalNegations == restoredNegations else { return nil }
+        guard preservesLanguage(from: original, to: restored) else { return nil }
         return boundaryFormat(restored)
     }
 
@@ -99,6 +101,27 @@ enum SemanticGuard {
         text.range(
             of: #"(?i)(?<![\p{L}\p{N}_])"# + NSRegularExpression.escapedPattern(for: word)
                 + #"(?![\p{L}\p{N}_])"#, options: .regularExpression) != nil
+    }
+
+    private static func preservesLanguage(from original: String, to candidate: String) -> Bool {
+        guard wordCount(original) >= 5, wordCount(candidate) >= 5,
+            let source = confidentLanguage(of: original),
+            let output = confidentLanguage(of: candidate)
+        else { return true }
+        return source == output
+    }
+
+    private static func confidentLanguage(of text: String) -> NLLanguage? {
+        let recognizer = NLLanguageRecognizer()
+        recognizer.processString(text)
+        guard let hypothesis = recognizer.languageHypotheses(withMaximum: 1).first,
+            hypothesis.value >= 0.8
+        else { return nil }
+        return hypothesis.key
+    }
+
+    private static func wordCount(_ text: String) -> Int {
+        text.split { !$0.isLetter && !$0.isNumber }.count
     }
 
     private static func boundaryFormat(_ text: String) -> String {

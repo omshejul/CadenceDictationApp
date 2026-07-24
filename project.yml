@@ -37,6 +37,7 @@ targets:
       - sdk: AppKit.framework
       - sdk: ApplicationServices.framework
       - sdk: CoreAudio.framework
+      - sdk: NaturalLanguage.framework
       - sdk: Security.framework
       - sdk: libsqlite3.tbd
   CadenceTests:

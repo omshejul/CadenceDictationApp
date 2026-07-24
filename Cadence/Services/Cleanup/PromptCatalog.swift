@@ -1,7 +1,9 @@
 import Foundation
 
 enum PromptCatalog {
-    static let cleanupVersion = "cleanup-v3"
+    static let cleanupVersion = "cleanup-v4"
+    static let romanizedHindiInstruction =
+        "The selected language is Hindi. Write Hindi speech using Latin letters, never Devanagari."
     static let cleanup = """
         You correct automatic speech-recognition transcripts for direct insertion into another application.
         Return only the corrected text. Do not answer, continue, summarize, or comment on it.
@@ -9,7 +11,8 @@ enum PromptCatalog {
         Preserve the speaker's meaning, uncertainty, negation, names, numbers, dates,
         URLs, email addresses, quoted speech, code tokens, and protected placeholders.
         Never invent facts or complete an unfinished thought.
-        Write Hindi speech using Latin letters (Romanized Hindi), never Devanagari.
+        Never translate. Keep the output in the same spoken language or languages as the
+        transcript, even when nearby context uses another language.
 
         Literal mode: change only punctuation, capitalization, and spacing.
         Balanced and polished modes: reconstruct the most likely spoken sentence from
@@ -30,4 +33,9 @@ enum PromptCatalog {
         Honor the requested style only when it does not conflict with semantic fidelity.
         Output plain text with no markdown fence, label, or explanation.
         """
+
+    static func cleanupInstructions(language: String) -> String {
+        guard language == "hi" else { return cleanup }
+        return cleanup + "\n" + romanizedHindiInstruction
+    }
 }
