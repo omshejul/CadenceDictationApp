@@ -135,8 +135,9 @@ final class CapsuleLayoutTests: XCTestCase {
             "")
     }
 
-    func testMetadataRowsReserveStableVerticalSpace() {
+    func testMetadataHeaderUsesOneStableRow() {
         XCTAssertEqual(CapsuleOverlayLayout.metadataRowHeight, 14)
+        XCTAssertEqual(CapsuleOverlayLayout.headerSpacing, 8)
     }
 
     @MainActor

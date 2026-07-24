@@ -6,18 +6,21 @@ struct CapsuleView: View {
 
     var body: some View {
         VStack(spacing: 4) {
-            PipelineStatusView(
-                text: CapsulePresentation.stageText(for: model.dictationState),
-                showsProgress: model.dictationState.isProcessing
-            )
+            HStack(spacing: CapsuleOverlayLayout.headerSpacing) {
+                PipelineStatusView(
+                    text: CapsulePresentation.stageText(for: model.dictationState),
+                    showsProgress: model.dictationState.isProcessing
+                )
+                Spacer(minLength: CapsuleOverlayLayout.headerSpacing)
+                Label(model.microphoneDisplayName, systemImage: "mic.fill")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.95), radius: 2, x: 0, y: 1)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .padding(.horizontal, CapsuleContentLayout.horizontalPadding)
             .frame(height: CapsuleOverlayLayout.metadataRowHeight)
-            Label(model.microphoneDisplayName, systemImage: "mic.fill")
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(.white)
-                .shadow(color: .black.opacity(0.95), radius: 2, x: 0, y: 1)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .frame(height: CapsuleOverlayLayout.metadataRowHeight)
             CapsuleContent(text: displayText) {
                 if model.dictationState.isListening {
                     LiveWaveform(level: model.audioLevel)
@@ -162,6 +165,7 @@ private struct PipelineStatusView: View {
 
 enum CapsuleOverlayLayout {
     static let metadataRowHeight: CGFloat = 14
+    static let headerSpacing: CGFloat = 8
 }
 
 private struct CapsuleGlassEffect: ViewModifier {
