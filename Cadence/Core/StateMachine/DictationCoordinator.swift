@@ -54,7 +54,12 @@ actor DictationCoordinator {
         finalizeTask?.cancel()
     }
 
-    func start(language: String = "en", cleanupMode: CleanupMode = .balanced, deviceID: String? = nil) async {
+    func start(
+        language: String = "en",
+        cleanupMode: CleanupMode = .balanced,
+        postProcessingEnabled: Bool = true,
+        deviceID: String? = nil
+    ) async {
         guard state == .idle, !isStarting else { return }
         isStarting = true
         observeChunksIfNeeded()
@@ -68,7 +73,8 @@ actor DictationCoordinator {
         let id = SessionID()
         state = .preparing(id)
         session = ActiveSession(
-            id: id, language: language, cleanupMode: cleanupMode, focus: .unavailable)
+            id: id, language: language, cleanupMode: cleanupMode,
+            postProcessingEnabled: postProcessingEnabled, focus: .unavailable)
         isStarting = false
         async let capturedFocus = captureInsertionFocus()
 
@@ -253,22 +259,26 @@ actor DictationCoordinator {
             return
         }
 
-        state = .cleaning(id, raw: raw)
         let cleaned: CleanupResult
-        do {
-            cleaned = try await cleaner.clean(
-                CleanupRequest(
-                    sessionID: id,
-                    mode: session.cleanupMode,
-                    transcript: raw,
-                    language: session.record.language,
-                    appCategory: session.focus.category,
-                    bundleID: session.focus.bundleID,
-                    beforeCursor: session.focus.beforeCursor,
-                    afterCursor: session.focus.afterCursor,
-                    style: .neutral))
-        } catch {
-            cleaned = CleanupResult(text: raw, usedFallback: true, promptVersion: "local-fallback")
+        if session.postProcessingEnabled {
+            state = .cleaning(id, raw: raw)
+            do {
+                cleaned = try await cleaner.clean(
+                    CleanupRequest(
+                        sessionID: id,
+                        mode: session.cleanupMode,
+                        transcript: raw,
+                        language: session.record.language,
+                        appCategory: session.focus.category,
+                        bundleID: session.focus.bundleID,
+                        beforeCursor: session.focus.beforeCursor,
+                        afterCursor: session.focus.afterCursor,
+                        style: .neutral))
+            } catch {
+                cleaned = CleanupResult(text: raw, usedFallback: true, promptVersion: "local-fallback")
+            }
+        } else {
+            cleaned = CleanupResult(text: raw, usedFallback: false, promptVersion: "disabled")
         }
 
         let finalText = TranscriptScriptPolicy.latinized(cleaned.text)
@@ -359,13 +369,21 @@ private struct ActiveSession {
     let id: SessionID
     private(set) var focus: FocusSnapshot
     let cleanupMode: CleanupMode
+    let postProcessingEnabled: Bool
     var record: DictationSession
     var stopRequestedAt: Date?
 
-    init(id: SessionID, language: String, cleanupMode: CleanupMode, focus: FocusSnapshot) {
+    init(
+        id: SessionID,
+        language: String,
+        cleanupMode: CleanupMode,
+        postProcessingEnabled: Bool,
+        focus: FocusSnapshot
+    ) {
         self.id = id
         self.focus = focus
         self.cleanupMode = cleanupMode
+        self.postProcessingEnabled = postProcessingEnabled
         record = DictationSession(
             id: id.rawValue, createdAt: Date(), completedAt: nil, durationSeconds: 0,
             language: language, appCategory: focus.category, bundleID: focus.bundleID,

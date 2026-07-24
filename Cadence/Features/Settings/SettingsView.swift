@@ -37,11 +37,13 @@ struct SettingsView: View {
                         Text("French").tag("fr")
                         Text("German").tag("de")
                     }
-                    Picker("Cleanup", selection: $model.cleanupMode) {
+                    Toggle("Post-process with Luna", isOn: $model.postProcessingEnabled)
+                    Picker("Cleanup style", selection: $model.cleanupMode) {
                         ForEach(CleanupMode.allCases, id: \.self) {
                             Text($0.rawValue.capitalized).tag($0)
                         }
                     }
+                    .disabled(!model.postProcessingEnabled)
                     Toggle("Use app context", isOn: $model.contextEnabled)
                 }
 

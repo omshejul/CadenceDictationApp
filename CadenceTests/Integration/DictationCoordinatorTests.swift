@@ -24,6 +24,26 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(persisted, "Hello cadence.")
     }
 
+    func testDisabledPostProcessingSkipsLunaAndUsesRawTranscript() async throws {
+        let cleaner = CountingCleaner()
+        let history = MemoryHistoryStore()
+        let coordinator = DictationCoordinator(
+            audio: FakeAudio(), transcriber: FakeTranscriber(finalText: "raw transcript"),
+            cleaner: cleaner, context: FakeContext(), inserter: FakeInserter(confirmed: true),
+            history: history, recovery: MemoryRecoveryStore())
+
+        await coordinator.start(postProcessingEnabled: false)
+        await coordinator.stop()
+        guard case .succeeded = await waitForTerminal(coordinator) else {
+            return XCTFail("Expected success")
+        }
+
+        let cleanupCalls = await cleaner.callCount
+        let persisted = try await history.search(.recent).first?.finalText
+        XCTAssertEqual(cleanupCalls, 0)
+        XCTAssertEqual(persisted, "raw transcript")
+    }
+
     func testHindiPipelinePersistsLatinScriptOnly() async throws {
         let history = MemoryHistoryStore()
         let coordinator = DictationCoordinator(
@@ -546,6 +566,15 @@ private actor FakeCleaner: CleaningUp {
     func clean(_ request: CleanupRequest) async throws -> CleanupResult {
         CleanupResult(
             text: SemanticGuard.localFallback(request.transcript), usedFallback: true, promptVersion: "test")
+    }
+}
+
+private actor CountingCleaner: CleaningUp {
+    private(set) var callCount = 0
+
+    func clean(_ request: CleanupRequest) async throws -> CleanupResult {
+        callCount += 1
+        return CleanupResult(text: "processed", usedFallback: false, promptVersion: "test")
     }
 }
 
