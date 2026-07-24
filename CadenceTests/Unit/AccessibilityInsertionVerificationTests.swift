@@ -196,7 +196,7 @@ private actor SequencedInsertionContext: ContextReading {
 
     init(_ snapshots: [FocusSnapshot]) { self.snapshots = snapshots }
 
-    func snapshot() -> FocusSnapshot {
+    func snapshot(includingSurroundingText _: Bool) -> FocusSnapshot {
         guard !snapshots.isEmpty else { return .unavailable }
         let value = snapshots[min(index, snapshots.count - 1)]
         index += 1

@@ -3,18 +3,14 @@ import ApplicationServices
 import Foundation
 
 actor AccessibilityContextReader: ContextReading {
-    private var contextEnabled: Bool
     private let excludedBundleIDs: Set<String>
     private let financialBundleFragments = ["bank", "finance", "wallet", "1password", "lastpass"]
 
-    init(contextEnabled: Bool = true, excludedBundleIDs: Set<String> = []) {
-        self.contextEnabled = contextEnabled
+    init(excludedBundleIDs: Set<String> = []) {
         self.excludedBundleIDs = excludedBundleIDs
     }
 
-    func setContextEnabled(_ enabled: Bool) { contextEnabled = enabled }
-
-    func snapshot() async -> FocusSnapshot {
+    func snapshot(includingSurroundingText: Bool) async -> FocusSnapshot {
         let system = AXUIElementCreateSystemWide()
         guard let app: AXUIElement = copyAttribute(system, kAXFocusedApplicationAttribute),
             let element: AXUIElement = copyAttribute(app, kAXFocusedUIElementAttribute)
@@ -31,7 +27,7 @@ actor AccessibilityContextReader: ContextReading {
             subrole == kAXSecureTextFieldSubrole as String
             || role == kAXSecureTextFieldSubrole as String
         let blocked =
-            secure || !contextEnabled || excludedBundleIDs.contains(bundleID ?? "")
+            secure || !includingSurroundingText || excludedBundleIDs.contains(bundleID ?? "")
             || financialBundleFragments.contains { bundleID?.localizedCaseInsensitiveContains($0) == true }
         let selectedRange = readRange(element)
         let surroundingText: AccessibilityTextContext.SurroundingText?

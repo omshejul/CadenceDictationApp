@@ -23,7 +23,13 @@ protocol CleaningUp: Sendable {
 }
 
 protocol ContextReading: Sendable {
-    func snapshot() async -> FocusSnapshot
+    func snapshot(includingSurroundingText: Bool) async -> FocusSnapshot
+}
+
+extension ContextReading {
+    func snapshot() async -> FocusSnapshot {
+        await snapshot(includingSurroundingText: false)
+    }
 }
 
 protocol TextInserting: Sendable {

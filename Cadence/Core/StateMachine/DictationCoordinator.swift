@@ -60,6 +60,7 @@ actor DictationCoordinator {
         language: String = "en",
         cleanupMode: CleanupMode = .balanced,
         postProcessingEnabled: Bool = true,
+        appContextEnabled: Bool = true,
         deviceID: String? = nil
     ) async {
         guard state == .idle, !isStarting else { return }
@@ -80,7 +81,8 @@ actor DictationCoordinator {
             id: id, language: language, cleanupMode: cleanupMode,
             postProcessingEnabled: postProcessingEnabled, focus: .unavailable)
         isStarting = false
-        async let capturedFocus = captureInsertionFocus()
+        async let capturedFocus = captureInitialFocus(
+            includingSurroundingText: postProcessingEnabled && appContextEnabled)
 
         do {
             try await transcriber.startSession(
@@ -115,11 +117,11 @@ actor DictationCoordinator {
         session = active
     }
 
-    private func captureInsertionFocus() async -> FocusSnapshot {
-        var focus = await context.snapshot()
+    private func captureInitialFocus(includingSurroundingText: Bool) async -> FocusSnapshot {
+        var focus = await context.snapshot(includingSurroundingText: includingSurroundingText)
         for _ in 0..<7 where focus.elementIdentifier == nil {
             try? await Task.sleep(for: .milliseconds(35))
-            focus = await context.snapshot()
+            focus = await context.snapshot(includingSurroundingText: includingSurroundingText)
         }
         return focus
     }

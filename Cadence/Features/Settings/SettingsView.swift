@@ -44,7 +44,9 @@ struct SettingsView: View {
                         }
                     }
                     .disabled(!model.postProcessingEnabled)
-                    Toggle("Use app context", isOn: $model.contextEnabled)
+                    if model.postProcessingEnabled {
+                        Toggle("Use app context", isOn: $model.contextEnabled)
+                    }
                 }
 
                 Section("OpenAI") {

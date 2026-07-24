@@ -26,9 +26,7 @@ final class AppModel: ObservableObject {
             UserDefaults.standard.set(postProcessingEnabled, forKey: "postProcessingEnabled")
         }
     }
-    @Published var contextEnabled = true {
-        didSet { Task { await contextReader.setContextEnabled(contextEnabled) } }
-    }
+    @Published var contextEnabled = true
     @Published var retentionPolicy = AppModel.storedRetentionPolicy
     @Published var historySearch = ""
     @Published var audioDevices = AudioDeviceCatalog.inputDevices()
@@ -128,6 +126,7 @@ final class AppModel: ObservableObject {
             await coordinator.start(
                 language: selectedLanguage, cleanupMode: cleanupMode,
                 postProcessingEnabled: postProcessingEnabled,
+                appContextEnabled: contextEnabled,
                 deviceID: selectedAudioDeviceID)
             if startedFromShortcut, !pushToTalkHeld {
                 await coordinator.stop()

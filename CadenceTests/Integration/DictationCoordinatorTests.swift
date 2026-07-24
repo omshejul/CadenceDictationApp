@@ -44,6 +44,34 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(persisted, "raw transcript")
     }
 
+    func testNearbyTextCollectionRequiresPostProcessingAndAppContext() async {
+        let configurations = [
+            (postProcessing: false, appContext: false, expected: false),
+            (postProcessing: false, appContext: true, expected: false),
+            (postProcessing: true, appContext: false, expected: false),
+            (postProcessing: true, appContext: true, expected: true),
+        ]
+
+        for configuration in configurations {
+            let context = ContextOptionRecorder()
+            let coordinator = DictationCoordinator(
+                audio: FakeAudio(), transcriber: FakeTranscriber(finalText: "test"),
+                cleaner: FakeCleaner(), context: context, inserter: FakeInserter(confirmed: true),
+                history: MemoryHistoryStore(), recovery: MemoryRecoveryStore())
+
+            await coordinator.start(
+                postProcessingEnabled: configuration.postProcessing,
+                appContextEnabled: configuration.appContext)
+
+            let requestedValue = await context.lastRequestedValue
+            XCTAssertEqual(
+                requestedValue,
+                configuration.expected,
+                "Unexpected context collection for \(configuration)")
+            await coordinator.cancel()
+        }
+    }
+
     func testHindiPipelinePersistsLatinScriptOnly() async throws {
         let history = MemoryHistoryStore()
         let coordinator = DictationCoordinator(
@@ -626,7 +654,7 @@ private actor FakeTranscriber: Transcribing {
 }
 
 private actor SlowContext: ContextReading {
-    func snapshot() async -> FocusSnapshot {
+    func snapshot(includingSurroundingText _: Bool) async -> FocusSnapshot {
         try? await Task.sleep(for: .milliseconds(30))
         return .unavailable
     }
@@ -636,7 +664,7 @@ private actor GatedContext: ContextReading {
     private var released = false
     private var continuation: CheckedContinuation<Void, Never>?
 
-    func snapshot() async -> FocusSnapshot {
+    func snapshot(includingSurroundingText _: Bool) async -> FocusSnapshot {
         if !released {
             await withCheckedContinuation { continuation = $0 }
         }
@@ -659,9 +687,22 @@ private actor TransientFocusContext: ContextReading {
 
     init(target: FocusSnapshot) { self.target = target }
 
-    func snapshot() -> FocusSnapshot {
+    func snapshot(includingSurroundingText _: Bool) -> FocusSnapshot {
         attempts += 1
         return attempts == 1 ? .unavailable : target
+    }
+}
+
+private actor ContextOptionRecorder: ContextReading {
+    private(set) var lastRequestedValue: Bool?
+
+    func snapshot(includingSurroundingText: Bool) -> FocusSnapshot {
+        lastRequestedValue = includingSurroundingText
+        return FocusSnapshot(
+            processID: 42, bundleID: "com.openai.codex", elementIdentifier: "composer",
+            selection: TextRange(location: 0, length: 0),
+            beforeCursor: includingSurroundingText ? "Nearby text" : "",
+            afterCursor: "", isSecure: false, category: .aiPrompting)
     }
 }
 
@@ -835,7 +876,7 @@ private actor GatedCleaner: CleaningUp {
 }
 
 private actor FakeContext: ContextReading {
-    func snapshot() async -> FocusSnapshot { .unavailable }
+    func snapshot(includingSurroundingText _: Bool) async -> FocusSnapshot { .unavailable }
 }
 
 private actor FakeInserter: TextInserting {
