@@ -5,7 +5,12 @@ struct CapsuleView: View {
     var onSizeChange: (CGSize) -> Void = { _ in }
 
     var body: some View {
-        VStack(spacing: 5) {
+        VStack(spacing: 4) {
+            if let stageText = CapsulePresentation.stageText(for: model.dictationState) {
+                PipelineStatusView(
+                    text: stageText,
+                    showsProgress: model.dictationState.isProcessing)
+            }
             if let microphone = model.activeMicrophoneName {
                 Label(microphone, systemImage: "mic.fill")
                     .font(.system(size: 10, weight: .medium))
@@ -21,11 +26,7 @@ struct CapsuleView: View {
                 } else if case .succeeded = model.dictationState {
                     SuccessIndicator()
                 } else if model.dictationState.isProcessing {
-                    ProgressView()
-                        .controlSize(.small)
-                        .tint(CadenceTheme.accent)
-                        .frame(width: CapsuleContentLayout.iconWidth)
-                        .accessibilityHidden(true)
+                    Color.clear.frame(width: 0, height: 0)
                 } else {
                     Image(systemName: icon)
                         .foregroundStyle(color)
@@ -49,7 +50,7 @@ struct CapsuleView: View {
     }
 
     private var displayText: String {
-        CapsulePresentation.text(
+        CapsulePresentation.contentText(
             state: model.dictationState,
             partialTranscript: model.partialTranscript,
             statusMessage: model.statusMessage)
@@ -78,26 +79,32 @@ struct CapsuleView: View {
 }
 
 enum CapsulePresentation {
-    static func text(
+    static func stageText(for state: DictationState) -> String? {
+        switch state {
+        case .preparing: "Starting microphone…"
+        case .listening: "Listening"
+        case .committing: "Finalizing recording…"
+        case .transcribing: "Transcribing audio…"
+        case .cleaning: "Post-processing with Luna…"
+        case .inserting: "Pasting into your app…"
+        default: nil
+        }
+    }
+
+    static func contentText(
         state: DictationState,
         partialTranscript: String,
         statusMessage: String
     ) -> String {
         switch state {
-        case .listening where !partialTranscript.isEmpty:
-            partialTranscript
         case .preparing:
-            "Starting microphone…"
-        case .listening:
-            "Listening"
-        case .committing:
-            "Finalizing recording…"
-        case .transcribing:
-            "Transcribing audio…"
-        case .cleaning:
-            "Post-processing with Luna…"
-        case .inserting:
-            "Pasting into your app…"
+            "…"
+        case .listening, .committing, .transcribing:
+            partialTranscript.isEmpty ? "…" : partialTranscript
+        case .cleaning(_, let raw):
+            raw
+        case .inserting(_, let final):
+            final
         case .recoverableFailure: "Text saved — open Cadence to retry"
         case .fatalFailure(_, let error): fatalMessage(error)
         default: statusMessage
@@ -119,6 +126,31 @@ enum CapsulePresentation {
         case .persistenceFailed: "Couldn’t access Cadence data — open Cadence"
         case .cancelled: "Dictation cancelled"
         }
+    }
+}
+
+private struct PipelineStatusView: View {
+    let text: String
+    let showsProgress: Bool
+
+    var body: some View {
+        HStack(spacing: 5) {
+            if showsProgress {
+                ProgressView()
+                    .controlSize(.mini)
+                    .tint(CadenceTheme.accent)
+            } else {
+                Circle()
+                    .fill(CadenceTheme.accent)
+                    .frame(width: 5, height: 5)
+            }
+            Text(text)
+                .font(.system(size: 10, weight: .semibold))
+        }
+        .foregroundStyle(.white)
+        .shadow(color: .black.opacity(0.95), radius: 2, x: 0, y: 1)
+        .fixedSize(horizontal: true, vertical: false)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -197,7 +229,7 @@ struct CapsuleContentLayout: Layout {
             proposal: ProposedViewSize(sizes.leading))
 
         let textOrigin = CGPoint(
-            x: bounds.minX + sizes.leading.width + spacing,
+            x: bounds.minX + sizes.leading.width + sizes.spacing,
             y: bounds.midY - sizes.text.height / 2)
         subviews[1].place(
             at: textOrigin,
@@ -208,18 +240,21 @@ struct CapsuleContentLayout: Layout {
     private func measurements(for subviews: Subviews) -> Measurements {
         let leading = subviews[0].sizeThatFits(.unspecified)
         let naturalText = subviews[1].sizeThatFits(.unspecified)
+        let spacing = leading.width > 0 ? self.spacing : 0
         let contentWidth = min(maximumContentWidth, leading.width + spacing + naturalText.width)
         let textWidth = max(1, contentWidth - leading.width - spacing)
         let text = subviews[1].sizeThatFits(ProposedViewSize(width: textWidth, height: nil))
         return Measurements(
             leading: leading,
             text: text,
+            spacing: spacing,
             contentSize: CGSize(width: contentWidth, height: max(leading.height, text.height)))
     }
 
     private struct Measurements {
         let leading: CGSize
         let text: CGSize
+        let spacing: CGFloat
         let contentSize: CGSize
     }
 }

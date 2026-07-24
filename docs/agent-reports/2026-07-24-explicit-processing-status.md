@@ -3,11 +3,12 @@
 - Status: complete
 - Files changed: dictation state and transcription events, coordinator/provider transition naming,
   capsule presentation, deterministic coordinator and capsule tests, and build status.
-- Behavior implemented: after recording stops, the capsule now shows the actual active operation:
-  finalizing the recording, transcribing audio, optional Luna post-processing, and pasting into the
-  target app. Live preview remains visible while listening but can no longer mask a waiting state.
-  Active operations use a progress indicator. The misleading internal `recovering` state was
-  replaced with an explicit final-transcription event and `transcribing` state.
+- Behavior implemented: the overlay now shows the actual active operation in a dedicated row above
+  the microphone name: listening, finalizing the recording, transcribing audio, optional Luna
+  post-processing, and pasting into the target app. The glass pill remains dedicated to live,
+  transcribed, or cleaned text. Active operations use a progress indicator. The misleading internal
+  `recovering` state was replaced with an explicit final-transcription event and `transcribing`
+  state.
 - Tests run and exact results: focused capsule and coordinator suites passed 25 tests with no
   failures; `make lint` passed including the secret scan; `make test-fast` passed 103 tests with two
   intentionally gated live-microphone tests skipped and no failures; `make build` passed with Swift

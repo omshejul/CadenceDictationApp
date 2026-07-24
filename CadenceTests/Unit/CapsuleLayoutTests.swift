@@ -50,44 +50,50 @@ final class CapsuleLayoutTests: XCTestCase {
         XCTAssertEqual(frame.minY, 24, accuracy: 0.001)
     }
 
-    func testProcessingStateTakesPriorityOverStalePreviewText() {
+    func testPipelineStagesArePresentedAboveTheTranscript() {
         let id = SessionID()
 
         XCTAssertEqual(
-            CapsulePresentation.text(
-                state: .committing(id),
-                partialTranscript: "A visible live preview",
-                statusMessage: "Finalizing recording"),
+            CapsulePresentation.stageText(for: .committing(id)),
             "Finalizing recording…")
         XCTAssertEqual(
-            CapsulePresentation.text(
-                state: .transcribing(id),
-                partialTranscript: "A visible live preview",
-                statusMessage: "Transcribing audio"),
+            CapsulePresentation.stageText(for: .transcribing(id)),
             "Transcribing audio…")
         XCTAssertEqual(
-            CapsulePresentation.text(
-                state: .cleaning(id, raw: "A visible live preview"),
-                partialTranscript: "A visible live preview",
-                statusMessage: "Post-processing with Luna"),
+            CapsulePresentation.stageText(for: .cleaning(id, raw: "A visible live preview")),
             "Post-processing with Luna…")
         XCTAssertEqual(
-            CapsulePresentation.text(
-                state: .inserting(id, final: "A visible live preview"),
-                partialTranscript: "A visible live preview",
-                statusMessage: "Pasting into your app"),
+            CapsulePresentation.stageText(for: .inserting(id, final: "A visible live preview")),
             "Pasting into your app…")
     }
 
-    func testListeningStateContinuesToShowLivePreview() {
+    func testPillContinuesToShowTranscriptDuringPipelineStages() {
         let preview = "This is appearing as I speak"
 
         XCTAssertEqual(
-            CapsulePresentation.text(
+            CapsulePresentation.contentText(
                 state: .listening(SessionID(), startedAt: .now),
                 partialTranscript: preview,
                 statusMessage: "Listening"),
             preview)
+        XCTAssertEqual(
+            CapsulePresentation.contentText(
+                state: .transcribing(SessionID()),
+                partialTranscript: preview,
+                statusMessage: "Transcribing audio"),
+            preview)
+        XCTAssertEqual(
+            CapsulePresentation.contentText(
+                state: .cleaning(SessionID(), raw: "Clean this transcript"),
+                partialTranscript: preview,
+                statusMessage: "Post-processing with Luna"),
+            "Clean this transcript")
+        XCTAssertEqual(
+            CapsulePresentation.contentText(
+                state: .inserting(SessionID(), final: "Cleaned transcript"),
+                partialTranscript: preview,
+                statusMessage: "Pasting into your app"),
+            "Cleaned transcript")
     }
 
     @MainActor

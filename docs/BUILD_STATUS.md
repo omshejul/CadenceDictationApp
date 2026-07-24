@@ -20,9 +20,9 @@ Cadence is a native Swift 6 macOS 14.4+ menu-bar application with a working capt
 - SQLite history with FTS5 search, copy, paste again, deletion, retention enforcement, and encrypted recovery-at-rest.
 - A minimal home surface with shortcut, history, recovery, and local usage totals, plus API key, microphone, language, formatting, context, retention, and permission settings.
 - A non-activating bottom-center capsule with recording waveform and actionable pipeline states.
-- Explicit capsule progress for every real waiting stage: finalizing captured audio, high-accuracy
-  transcription, optional Luna post-processing, and target-app paste. Stale live preview text no
-  longer hides the active operation.
+- Explicit progress above the microphone name for every real waiting stage: finalizing captured
+  audio, high-accuracy transcription, optional Luna post-processing, and target-app paste. The
+  glass pill remains dedicated to the transcript itself.
 - Locale-seeded language, microphone/shortcut/retention persistence, content-free recording diagnostics, and universal Release architectures.
 
 ## Verification completed
