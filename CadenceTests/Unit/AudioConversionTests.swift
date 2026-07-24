@@ -61,7 +61,7 @@ final class AudioConversionTests: XCTestCase {
         XCTAssertTrue(text.contains("temperature\"\r\n\r\n0"))
         XCTAssertTrue(text.contains("language\"\r\n\r\nen"))
         XCTAssertFalse(text.contains("chunking_strategy"))
-        XCTAssertFalse(text.contains("prompt"))
+        XCTAssertTrue(text.contains(OpenAIHighAccuracyTranscriber.englishPrompt))
         XCTAssertTrue(text.contains("Content-Type: audio/wav"))
         XCTAssertTrue(text.hasSuffix("--\(boundary)--\r\n"))
     }
@@ -94,6 +94,31 @@ final class AudioConversionTests: XCTestCase {
         XCTAssertEqual(
             TranscriptScriptPolicy.latinized("Yeh theek hai"),
             "Yeh theek hai")
+    }
+
+    func testArabicScriptTranscriptIsConvertedToLatinLetters() {
+        let result = TranscriptScriptPolicy.latinized("کیا یہ کام کرے گا")
+
+        XCTAssertFalse(TranscriptScriptPolicy.containsArabic(result))
+    }
+
+    func testEnglishRejectsArabicScriptAndRomanizedWrongLanguage() {
+        XCTAssertNil(
+            TranscriptionLanguagePolicy.normalizedIfAccepted(
+                "کیا یہ تمام معاہدوں کے لیے کام کرے گا",
+                requestedLanguage: "en"))
+        XCTAssertNil(
+            TranscriptionLanguagePolicy.normalizedIfAccepted(
+                "Kya yeh tamam muahidon ke liye kaam kare ga",
+                requestedLanguage: "en"))
+    }
+
+    func testHindiAcceptsLatinScriptWithoutTreatingItAsEnglish() {
+        XCTAssertEqual(
+            TranscriptionLanguagePolicy.normalizedIfAccepted(
+                "Kya yeh sabhi agreements ke liye kaam karega",
+                requestedLanguage: "hi"),
+            "Kya yeh sabhi agreements ke liye kaam karega")
     }
 
     func testSilentAudioCannotBecomeAHallucinatedTranscript() {

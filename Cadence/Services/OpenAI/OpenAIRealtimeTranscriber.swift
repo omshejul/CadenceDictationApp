@@ -187,6 +187,8 @@ actor OpenAIRealtimeTranscriber: Transcribing {
                         transcription: .init(
                             model: Self.transcriptionModel,
                             language: configuration.language == "auto" ? nil : configuration.language,
+                            prompt: OpenAIHighAccuracyTranscriber.transcriptionPrompt(
+                                language: configuration.language),
                             delay: configuration.delay.rawValue
                         ),
                         noiseReduction: .init(type: Self.noiseReductionType),
@@ -232,10 +234,19 @@ actor OpenAIRealtimeTranscriber: Transcribing {
                     case .final(_, let itemID, let text):
                         guard !deliveredFinal else { continue }
                         realtimeFinished = true
-                        if !text.trimmed.isEmpty {
-                            realtimeCandidate = (itemID, text.trimmed)
+                        if let normalized = TranscriptionLanguagePolicy.normalizedIfAccepted(
+                            text, requestedLanguage: configuration?.language ?? "auto"),
+                            !normalized.isEmpty
+                        {
+                            realtimeCandidate = (itemID, normalized)
                         }
                         deliverRealtimeCandidateIfAccuracyFailed()
+                    case .partial(_, _, let text):
+                        guard
+                            TranscriptionLanguagePolicy.acceptsPartial(
+                                text, requestedLanguage: configuration?.language ?? "auto")
+                        else { continue }
+                        continuation.yield(event)
                     case .failed where didCommit:
                         if case .failed(_, let error) = event {
                             recordRealtimeFailure(error)
@@ -425,6 +436,7 @@ private struct SessionUpdate: Encodable {
                 struct Transcription: Encodable {
                     let model: String
                     let language: String?
+                    let prompt: String?
                     let delay: String
                 }
                 struct NoiseReduction: Encodable {

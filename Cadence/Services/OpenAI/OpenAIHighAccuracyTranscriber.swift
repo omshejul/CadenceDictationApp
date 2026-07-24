@@ -4,6 +4,8 @@ struct OpenAIHighAccuracyTranscriber: Sendable {
     static let model = "gpt-4o-transcribe"
     static let timeout: TimeInterval = 10
     static let temperature = "0"
+    static let englishPrompt =
+        "The speaker is speaking English. Transcribe in English using Latin letters. Do not translate or switch languages."
     static let romanizedHindiPrompt =
         "Hindi ko sirf Latin aksharon mein likhen. Devanagari ka istemal na karen."
 
@@ -58,8 +60,12 @@ struct OpenAIHighAccuracyTranscriber: Sendable {
                         model: Self.model, operation: "final transcription",
                         costPicodollars: cost))
             }
-            let text = TranscriptScriptPolicy.latinized(
-                response.text.trimmed)
+            guard
+                let text = TranscriptionLanguagePolicy.normalizedIfAccepted(
+                    response.text, requestedLanguage: language)
+            else {
+                throw CadenceError.transcriptionFailed(code: "LANGUAGE")
+            }
             return TranscriptEvidenceFilter.accepts(text, evidence: evidence) ? text : ""
         case 401:
             throw CadenceError.invalidCredential
@@ -101,8 +107,8 @@ struct OpenAIHighAccuracyTranscriber: Sendable {
         if language != "auto" {
             body.appendFormField(name: "language", value: language, boundary: boundary)
         }
-        if language == "hi" {
-            body.appendFormField(name: "prompt", value: romanizedHindiPrompt, boundary: boundary)
+        if let prompt = transcriptionPrompt(language: language) {
+            body.appendFormField(name: "prompt", value: prompt, boundary: boundary)
         }
         body.append(contentsOf: Data("--\(boundary)\r\n".utf8))
         body.append(
@@ -112,6 +118,14 @@ struct OpenAIHighAccuracyTranscriber: Sendable {
         body.append(wave)
         body.append(contentsOf: Data("\r\n--\(boundary)--\r\n".utf8))
         return body
+    }
+
+    static func transcriptionPrompt(language: String) -> String? {
+        switch language {
+        case "en": englishPrompt
+        case "hi": romanizedHindiPrompt
+        default: nil
+        }
     }
 }
 
