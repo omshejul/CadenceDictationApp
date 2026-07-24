@@ -176,7 +176,7 @@ enum TranscriptEvidenceFilter {
         guard !words.isEmpty, evidence.hasAudibleSignal else { return false }
         let normalized = words.joined(separator: " ").lowercased()
         let knownHallucinations = ["hello", "open the app", "microphone not working", "context"]
-        if knownHallucinations.contains(normalized) { return evidence.hasSpeechLikeDynamics }
+        if knownHallucinations.contains(normalized) { return false }
         return true
     }
 }

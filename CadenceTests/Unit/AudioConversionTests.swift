@@ -149,7 +149,7 @@ final class AudioConversionTests: XCTestCase {
         XCTAssertFalse(TranscriptEvidenceFilter.accepts("open the app", evidence: evidence))
     }
 
-    func testShortTranscriptRequiresSpeechLikeAudioDynamics() {
+    func testKnownHallucinationIsRejectedEvenWhenBackgroundNoiseLooksSpeechLike() {
         var samples = [Int16](repeating: 0, count: 24_000)
         for index in 4_800..<7_200 {
             samples[index] = Int16(sin(Double(index) * 0.08) * 12_000)
@@ -161,8 +161,12 @@ final class AudioConversionTests: XCTestCase {
         let evidence = AudioSignalEvidence.analyze(pcm16: pcm)
 
         XCTAssertTrue(evidence.hasSpeechLikeDynamics)
-        XCTAssertTrue(TranscriptEvidenceFilter.accepts("hello", evidence: evidence))
-        XCTAssertTrue(TranscriptEvidenceFilter.accepts("Context:", evidence: evidence))
+        XCTAssertFalse(TranscriptEvidenceFilter.accepts("hello", evidence: evidence))
+        XCTAssertFalse(TranscriptEvidenceFilter.accepts("Context:", evidence: evidence))
+        XCTAssertEqual(
+            TranscriptCompletenessReconciler.reconcile(
+                authoritative: "", preview: "Context:"),
+            "")
     }
 
     func testOrdinaryShortTranscriptIsNotRejectedByNoiseHeuristic() {

@@ -348,9 +348,14 @@ actor OpenAIRealtimeTranscriber: Transcribing {
         configuration: TranscriptionConfiguration, itemID: String, text: String
     ) {
         guard !deliveredFinal, self.configuration?.sessionID == configuration.sessionID else { return }
+        let pcm = bufferedChunks.sorted { $0.sequence < $1.sequence }.reduce(into: Data()) {
+            $0.append($1.pcm16)
+        }
+        let evidence = AudioSignalEvidence.analyze(pcm16: pcm)
+        let validatedText = TranscriptEvidenceFilter.accepts(text, evidence: evidence) ? text : ""
         deliveredFinal = true
         highAccuracyTask = nil
-        continuation.yield(.final(configuration.sessionID, itemID: itemID, text: text))
+        continuation.yield(.final(configuration.sessionID, itemID: itemID, text: validatedText))
     }
 
     private func beginReconnectIfAllowed() {

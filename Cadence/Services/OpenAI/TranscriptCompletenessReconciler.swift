@@ -4,8 +4,8 @@ enum TranscriptCompletenessReconciler {
     static func reconcile(authoritative: String, preview: String) -> String {
         let authoritative = authoritative.trimmed
         let preview = preview.trimmed
+        guard !authoritative.isEmpty else { return "" }
         guard !preview.isEmpty else { return authoritative }
-        guard !authoritative.isEmpty else { return preview }
 
         let authoritativeTokens = tokens(in: authoritative)
         let previewTokens = tokens(in: preview)

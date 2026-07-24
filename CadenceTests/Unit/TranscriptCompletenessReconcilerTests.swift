@@ -27,12 +27,12 @@ final class TranscriptCompletenessReconcilerTests: XCTestCase {
         XCTAssertEqual(result, "This is the complete corrected sentence.")
     }
 
-    func testFR003UsesPreviewWhenAuthoritativeResultIsEmpty() {
+    func testFR003DoesNotRestorePreviewWhenAuthoritativeResultRejectsIt() {
         let result = TranscriptCompletenessReconciler.reconcile(
             authoritative: "",
-            preview: "The complete live transcript remains available.")
+            preview: "Context:")
 
-        XCTAssertEqual(result, "The complete live transcript remains available.")
+        XCTAssertEqual(result, "")
     }
 
     func testFR003DoesNotMergeUnrelatedPreviewText() {
