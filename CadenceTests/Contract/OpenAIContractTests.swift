@@ -29,6 +29,22 @@ final class OpenAIContractTests: XCTestCase {
         XCTAssertEqual(DictationCoordinator.transcriptionDelay, .xhigh)
     }
 
+    func testFR003RealtimeSessionDoesNotSendUnsupportedPrompt() throws {
+        let data = try OpenAIRealtimeTranscriber.sessionUpdateData(
+            configuration: TranscriptionConfiguration(
+                sessionID: SessionID(), language: "en", delay: .xhigh))
+        let json = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let session = try XCTUnwrap(json["session"] as? [String: Any])
+        let audio = try XCTUnwrap(session["audio"] as? [String: Any])
+        let input = try XCTUnwrap(audio["input"] as? [String: Any])
+        let transcription = try XCTUnwrap(input["transcription"] as? [String: Any])
+
+        XCTAssertEqual(transcription["language"] as? String, "en")
+        XCTAssertEqual(transcription["delay"] as? String, "xhigh")
+        XCTAssertNil(transcription["prompt"])
+    }
+
     func testFR003ReconnectUsesRequiredExponentialSchedule() {
         XCTAssertEqual(
             OpenAIRealtimeTranscriber.reconnectDelays,

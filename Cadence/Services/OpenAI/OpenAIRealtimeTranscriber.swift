@@ -177,6 +177,10 @@ actor OpenAIRealtimeTranscriber: Transcribing {
     }
 
     private func sendSessionUpdate(_ configuration: TranscriptionConfiguration) async throws {
+        try await sendEncoded(Self.sessionUpdateData(configuration: configuration))
+    }
+
+    static func sessionUpdateData(configuration: TranscriptionConfiguration) throws -> Data {
         let update = SessionUpdate(
             type: "session.update",
             session: .init(
@@ -187,8 +191,6 @@ actor OpenAIRealtimeTranscriber: Transcribing {
                         transcription: .init(
                             model: Self.transcriptionModel,
                             language: configuration.language == "auto" ? nil : configuration.language,
-                            prompt: OpenAIHighAccuracyTranscriber.transcriptionPrompt(
-                                language: configuration.language),
                             delay: configuration.delay.rawValue
                         ),
                         noiseReduction: .init(type: Self.noiseReductionType),
@@ -197,12 +199,16 @@ actor OpenAIRealtimeTranscriber: Transcribing {
                 )
             )
         )
-        try await send(update)
+        return try JSONEncoder().encode(update)
     }
 
     private func send<T: Encodable>(_ value: T) async throws {
-        guard let socket else { throw CadenceError.offline }
         let data = try JSONEncoder().encode(value)
+        try await sendEncoded(data)
+    }
+
+    private func sendEncoded(_ data: Data) async throws {
+        guard let socket else { throw CadenceError.offline }
         guard let text = String(data: data, encoding: .utf8) else {
             throw CadenceError.transcriptionFailed(code: "ENCODE")
         }
@@ -436,7 +442,6 @@ private struct SessionUpdate: Encodable {
                 struct Transcription: Encodable {
                     let model: String
                     let language: String?
-                    let prompt: String?
                     let delay: String
                 }
                 struct NoiseReduction: Encodable {
