@@ -85,7 +85,7 @@ enum CapsulePresentation {
     static func stageText(for state: DictationState) -> String? {
         switch state {
         case .preparing: "Starting microphone…"
-        case .listening: "Listening"
+        case .listening: nil
         case .committing: "Finalizing recording…"
         case .transcribing: "Transcribing audio…"
         case .cleaning: "Post-processing with Luna…"

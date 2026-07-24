@@ -3,9 +3,10 @@
 - Status: complete
 - Files changed: dictation state and transcription events, coordinator/provider transition naming,
   capsule presentation, deterministic coordinator and capsule tests, and build status.
-- Behavior implemented: the overlay now shows the actual active operation in a dedicated row above
-  the microphone name: listening, finalizing the recording, transcribing audio, optional Luna
-  post-processing, and pasting into the target app. The glass pill remains dedicated to live,
+- Behavior implemented: the overlay now shows the actual waiting operation in a dedicated row above
+  the microphone name: finalizing the recording, transcribing audio, optional Luna post-processing,
+  and pasting into the target app. Active listening is communicated by the waveform alone, avoiding
+  a redundant label. The glass pill remains dedicated to live,
   transcribed, or cleaned text. Empty captures no longer show an ellipsis or reserve text spacing;
   once listening ends, text no longer reserves an invisible waveform slot. The processing and
   microphone rows retain stable geometry while content changes, and real panel size changes animate.

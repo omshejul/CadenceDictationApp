@@ -75,6 +75,8 @@ final class CapsuleLayoutTests: XCTestCase {
     func testPipelineStagesArePresentedAboveTheTranscript() {
         let id = SessionID()
 
+        XCTAssertNil(
+            CapsulePresentation.stageText(for: .listening(id, startedAt: .now)))
         XCTAssertEqual(
             CapsulePresentation.stageText(for: .committing(id)),
             "Finalizing recording…")
