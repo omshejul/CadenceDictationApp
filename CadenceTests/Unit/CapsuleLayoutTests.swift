@@ -29,6 +29,28 @@ final class CapsuleLayoutTests: XCTestCase {
         XCTAssertEqual(short.height, 30)
     }
 
+    @MainActor
+    func testWaveformOnlyPillHasNoReservedTextGap() {
+        let waveformOnly = fittedSize(text: "", leadingWidth: CapsuleContentLayout.iconWidth)
+
+        XCTAssertEqual(
+            waveformOnly.width,
+            CapsuleContentLayout.iconWidth + CapsuleContentLayout.horizontalPadding * 2)
+    }
+
+    @MainActor
+    func testTextOnlyPillHasNoReservedLeadingGap() {
+        let textOnly = fittedSize(text: "Captured text", leadingWidth: 0)
+        let textWithIcon = fittedSize(
+            text: "Captured text",
+            leadingWidth: CapsuleContentLayout.iconWidth)
+
+        XCTAssertEqual(
+            textWithIcon.width - textOnly.width,
+            CapsuleContentLayout.iconWidth + CapsuleContentLayout.contentSpacing,
+            accuracy: 0.001)
+    }
+
     func testCapsuleIsHorizontallyCenteredAboveTheBottomEdge() {
         let screen = CGRect(x: 100, y: 50, width: 1_200, height: 800)
         let size = CGSize(width: 220, height: 54)
@@ -127,10 +149,13 @@ final class CapsuleLayoutTests: XCTestCase {
     }
 
     @MainActor
-    private func fittedSize(text: String) -> CGSize {
+    private func fittedSize(
+        text: String,
+        leadingWidth: CGFloat = CapsuleContentLayout.iconWidth
+    ) -> CGSize {
         let view = CapsuleContent(text: text) {
             Color.clear.frame(
-                width: CapsuleContentLayout.iconWidth,
+                width: leadingWidth,
                 height: 16)
         }
         return NSHostingView(rootView: view).fittingSize

@@ -25,9 +25,7 @@ struct CapsuleView: View {
                 } else if case .succeeded = model.dictationState {
                     SuccessIndicator()
                 } else if model.dictationState.isProcessing {
-                    Color.clear.frame(
-                        width: CapsuleContentLayout.iconWidth,
-                        height: CapsuleContentLayout.iconWidth)
+                    Color.clear.frame(width: 0, height: 0)
                 } else {
                     Image(systemName: icon)
                         .foregroundStyle(color)
@@ -42,6 +40,7 @@ struct CapsuleView: View {
                     style: .continuous)
             )
             .animation(.smooth(duration: 0.2, extraBounce: 0), value: displayText)
+            .animation(.smooth(duration: 0.2, extraBounce: 0), value: model.dictationState)
         }
         .frame(maxWidth: .infinity)
         .background {
@@ -205,13 +204,13 @@ struct CapsuleContent<Leading: View>: View {
 }
 
 struct CapsuleContentLayout: Layout {
-    static let minimumPanelWidth: CGFloat = 52
     static let maximumPanelWidth: CGFloat = 460
     static let iconWidth: CGFloat = 18
     static let horizontalPadding: CGFloat = 12
     static let cornerRadius: CGFloat = 15
+    static let minimumPanelWidth: CGFloat = iconWidth + horizontalPadding * 2
 
-    private let spacing: CGFloat = 8
+    static let contentSpacing: CGFloat = 8
     private var maximumContentWidth: CGFloat {
         Self.maximumPanelWidth - Self.horizontalPadding * 2
     }
@@ -244,7 +243,7 @@ struct CapsuleContentLayout: Layout {
             proposal: ProposedViewSize(sizes.leading))
 
         let textOrigin = CGPoint(
-            x: bounds.minX + sizes.leading.width + spacing,
+            x: bounds.minX + sizes.leading.width + sizes.spacing,
             y: bounds.midY - sizes.text.height / 2)
         subviews[1].place(
             at: textOrigin,
@@ -255,18 +254,24 @@ struct CapsuleContentLayout: Layout {
     private func measurements(for subviews: Subviews) -> Measurements {
         let leading = subviews[0].sizeThatFits(.unspecified)
         let naturalText = subviews[1].sizeThatFits(.unspecified)
+        let spacing =
+            leading.width > 0 && naturalText.width > 0
+            ? Self.contentSpacing
+            : 0
         let contentWidth = min(maximumContentWidth, leading.width + spacing + naturalText.width)
         let textWidth = max(1, contentWidth - leading.width - spacing)
         let text = subviews[1].sizeThatFits(ProposedViewSize(width: textWidth, height: nil))
         return Measurements(
             leading: leading,
             text: text,
+            spacing: spacing,
             contentSize: CGSize(width: contentWidth, height: max(leading.height, text.height)))
     }
 
     private struct Measurements {
         let leading: CGSize
         let text: CGSize
+        let spacing: CGFloat
         let contentSize: CGSize
     }
 }

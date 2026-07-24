@@ -6,14 +6,15 @@
 - Behavior implemented: the overlay now shows the actual active operation in a dedicated row above
   the microphone name: listening, finalizing the recording, transcribing audio, optional Luna
   post-processing, and pasting into the target app. The glass pill remains dedicated to live,
-  transcribed, or cleaned text. Empty captures no longer show an ellipsis. The processing and
-  microphone rows, and the pill's leading icon slot, retain stable geometry while content changes;
-  real panel size changes animate. The glass uses a fixed 15-point continuous corner radius, so
-  multi-line transcripts become rounded rectangles rather than tall capsules. Active operations use
-  a progress indicator. The misleading internal `recovering` state was replaced with an explicit
-  final-transcription event and `transcribing` state.
-- Tests run and exact results: the focused capsule suite passed 9 tests with no failures; `make
-  lint` passed including the secret scan; `make test-fast` passed 106 tests with two
+  transcribed, or cleaned text. Empty captures no longer show an ellipsis or reserve text spacing;
+  once listening ends, text no longer reserves an invisible waveform slot. The processing and
+  microphone rows retain stable geometry while content changes, and real panel size changes animate.
+  The glass uses a fixed 15-point continuous corner radius, so multi-line transcripts become rounded
+  rectangles rather than tall capsules. Active operations use a progress indicator. The misleading
+  internal `recovering` state was replaced with an explicit final-transcription event and
+  `transcribing` state.
+- Tests run and exact results: the focused capsule suite passed 11 tests with no failures; `make
+  lint` passed including the secret scan; `make test-fast` passed 108 tests with two
   intentionally gated live-microphone tests skipped and no failures; `make build` passed with Swift
   6 strict concurrency and warnings as errors.
 - Known issues: very fast stages may transition between UI polling intervals; no artificial delay
