@@ -1,6 +1,16 @@
 import Foundation
 
 extension AppModel {
+    var microphoneDisplayName: String {
+        if let activeMicrophoneName { return activeMicrophoneName }
+        if let selectedAudioDeviceID,
+            let selected = audioDevices.first(where: { $0.id == selectedAudioDeviceID })
+        {
+            return selected.name
+        }
+        return audioDevices.first(where: \.isBuiltIn)?.name ?? "Microphone"
+    }
+
     var automaticMicrophoneLabel: String {
         let builtIn = audioDevices.first(where: \.isBuiltIn)?.name ?? "System Default"
         return "\(builtIn) (Recommended)"

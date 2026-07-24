@@ -73,7 +73,8 @@ final class CapsuleController: NSObject {
         guard let screenFrame = anchorScreenFrame ?? currentScreenFrame else { return }
         panel.setFrame(
             CapsuleLayout.centeredFrame(panelSize: size, screenFrame: screenFrame),
-            display: panel.isVisible)
+            display: panel.isVisible,
+            animate: panel.isVisible)
     }
 
     private var currentScreenFrame: CGRect? {

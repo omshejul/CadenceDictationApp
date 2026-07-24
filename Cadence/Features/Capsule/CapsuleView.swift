@@ -6,19 +6,18 @@ struct CapsuleView: View {
 
     var body: some View {
         VStack(spacing: 4) {
-            if let stageText = CapsulePresentation.stageText(for: model.dictationState) {
-                PipelineStatusView(
-                    text: stageText,
-                    showsProgress: model.dictationState.isProcessing)
-            }
-            if let microphone = model.activeMicrophoneName {
-                Label(microphone, systemImage: "mic.fill")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.white)
-                    .shadow(color: .black.opacity(0.95), radius: 2, x: 0, y: 1)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-            }
+            PipelineStatusView(
+                text: CapsulePresentation.stageText(for: model.dictationState),
+                showsProgress: model.dictationState.isProcessing
+            )
+            .frame(height: CapsuleOverlayLayout.metadataRowHeight)
+            Label(model.microphoneDisplayName, systemImage: "mic.fill")
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.95), radius: 2, x: 0, y: 1)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(height: CapsuleOverlayLayout.metadataRowHeight)
             CapsuleContent(text: displayText) {
                 if model.dictationState.isListening {
                     LiveWaveform(level: model.audioLevel)
@@ -26,7 +25,9 @@ struct CapsuleView: View {
                 } else if case .succeeded = model.dictationState {
                     SuccessIndicator()
                 } else if model.dictationState.isProcessing {
-                    Color.clear.frame(width: 0, height: 0)
+                    Color.clear.frame(
+                        width: CapsuleContentLayout.iconWidth,
+                        height: CapsuleContentLayout.iconWidth)
                 } else {
                     Image(systemName: icon)
                         .foregroundStyle(color)
@@ -35,7 +36,11 @@ struct CapsuleView: View {
             }
             .foregroundStyle(.primary)
             .modifier(CapsuleGlassEffect())
-            .contentShape(Capsule())
+            .contentShape(
+                RoundedRectangle(
+                    cornerRadius: CapsuleContentLayout.cornerRadius,
+                    style: .continuous)
+            )
             .animation(.smooth(duration: 0.2, extraBounce: 0), value: displayText)
         }
         .frame(maxWidth: .infinity)
@@ -59,9 +64,8 @@ struct CapsuleView: View {
     private var icon: String {
         switch model.dictationState {
         case .idle: "mic"
-        case .preparing: "circle.dotted"
+        case .preparing, .committing, .transcribing, .cleaning, .inserting: "mic"
         case .listening: "waveform"
-        case .committing, .transcribing, .cleaning, .inserting: "ellipsis"
         case .noSpeech: "waveform.slash"
         case .succeeded: "checkmark.circle.fill"
         case .recoverableFailure: "exclamationmark.triangle.fill"
@@ -98,9 +102,9 @@ enum CapsulePresentation {
     ) -> String {
         switch state {
         case .preparing:
-            "…"
+            ""
         case .listening, .committing, .transcribing:
-            partialTranscript.isEmpty ? "…" : partialTranscript
+            partialTranscript
         case .cleaning(_, let raw):
             raw
         case .inserting(_, let final):
@@ -130,7 +134,7 @@ enum CapsulePresentation {
 }
 
 private struct PipelineStatusView: View {
-    let text: String
+    let text: String?
     let showsProgress: Bool
 
     var body: some View {
@@ -144,21 +148,31 @@ private struct PipelineStatusView: View {
                     .fill(CadenceTheme.accent)
                     .frame(width: 5, height: 5)
             }
-            Text(text)
+            Text(text ?? "")
                 .font(.system(size: 10, weight: .semibold))
         }
         .foregroundStyle(.white)
         .shadow(color: .black.opacity(0.95), radius: 2, x: 0, y: 1)
         .fixedSize(horizontal: true, vertical: false)
+        .opacity(text == nil ? 0 : 1)
+        .animation(.easeInOut(duration: 0.16), value: text)
         .accessibilityElement(children: .combine)
+        .accessibilityHidden(text == nil)
     }
+}
+
+enum CapsuleOverlayLayout {
+    static let metadataRowHeight: CGFloat = 14
 }
 
 private struct CapsuleGlassEffect: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         if #available(macOS 26.0, *) {
-            content.glassEffect()
+            content.glassEffect(
+                in: RoundedRectangle(
+                    cornerRadius: CapsuleContentLayout.cornerRadius,
+                    style: .continuous))
         } else {
             content
         }
@@ -195,6 +209,7 @@ struct CapsuleContentLayout: Layout {
     static let maximumPanelWidth: CGFloat = 460
     static let iconWidth: CGFloat = 18
     static let horizontalPadding: CGFloat = 12
+    static let cornerRadius: CGFloat = 15
 
     private let spacing: CGFloat = 8
     private var maximumContentWidth: CGFloat {
@@ -229,7 +244,7 @@ struct CapsuleContentLayout: Layout {
             proposal: ProposedViewSize(sizes.leading))
 
         let textOrigin = CGPoint(
-            x: bounds.minX + sizes.leading.width + sizes.spacing,
+            x: bounds.minX + sizes.leading.width + spacing,
             y: bounds.midY - sizes.text.height / 2)
         subviews[1].place(
             at: textOrigin,
@@ -240,21 +255,18 @@ struct CapsuleContentLayout: Layout {
     private func measurements(for subviews: Subviews) -> Measurements {
         let leading = subviews[0].sizeThatFits(.unspecified)
         let naturalText = subviews[1].sizeThatFits(.unspecified)
-        let spacing = leading.width > 0 ? self.spacing : 0
         let contentWidth = min(maximumContentWidth, leading.width + spacing + naturalText.width)
         let textWidth = max(1, contentWidth - leading.width - spacing)
         let text = subviews[1].sizeThatFits(ProposedViewSize(width: textWidth, height: nil))
         return Measurements(
             leading: leading,
             text: text,
-            spacing: spacing,
             contentSize: CGSize(width: contentWidth, height: max(leading.height, text.height)))
     }
 
     private struct Measurements {
         let leading: CGSize
         let text: CGSize
-        let spacing: CGFloat
         let contentSize: CGSize
     }
 }

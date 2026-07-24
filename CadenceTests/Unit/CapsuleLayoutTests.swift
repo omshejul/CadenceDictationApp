@@ -96,6 +96,36 @@ final class CapsuleLayoutTests: XCTestCase {
             "Cleaned transcript")
     }
 
+    func testEmptyCaptureHasNoEllipsisPlaceholder() {
+        XCTAssertEqual(
+            CapsulePresentation.contentText(
+                state: .listening(SessionID(), startedAt: .now),
+                partialTranscript: "",
+                statusMessage: "Listening"),
+            "")
+        XCTAssertEqual(
+            CapsulePresentation.contentText(
+                state: .transcribing(SessionID()),
+                partialTranscript: "",
+                statusMessage: "Transcribing audio"),
+            "")
+    }
+
+    func testMetadataRowsReserveStableVerticalSpace() {
+        XCTAssertEqual(CapsuleOverlayLayout.metadataRowHeight, 14)
+    }
+
+    @MainActor
+    func testCornerRadiusStaysCappedForMultilineTranscript() {
+        let multiline = fittedSize(
+            text:
+                "This is a long transcript that wraps onto multiple lines, so its glass background should become a rounded rectangle."
+        )
+
+        XCTAssertGreaterThan(multiline.height, CapsuleContentLayout.cornerRadius * 2)
+        XCTAssertEqual(CapsuleContentLayout.cornerRadius, 15)
+    }
+
     @MainActor
     private func fittedSize(text: String) -> CGSize {
         let view = CapsuleContent(text: text) {

@@ -23,12 +23,15 @@ Cadence is a native Swift 6 macOS 14.4+ menu-bar application with a working capt
 - Explicit progress above the microphone name for every real waiting stage: finalizing captured
   audio, high-accuracy transcription, optional Luna post-processing, and target-app paste. The
   glass pill remains dedicated to the transcript itself.
+- Stable overlay geometry reserves the processing and microphone rows throughout a dictation,
+  keeps the waveform/icon slot fixed, omits empty transcript placeholders, animates real size
+  changes, and caps glass corners so wrapped text becomes a rounded rectangle.
 - Locale-seeded language, microphone/shortcut/retention persistence, content-free recording diagnostics, and universal Release architectures.
 
 ## Verification completed
 
 - `make lint`: passes, including swift-format and secret checks.
-- `make test-fast`: 103 deterministic unit, integration and protocol-contract tests pass with two intentionally gated live-microphone checks skipped and no failures. Coverage includes state transitions, explicit processing-stage presentation, audio drain ordering, truncated-final reconciliation, out-of-order provider events, Realtime preview and authoritative-final model placement, reconnect schedule, retry timing, semantic fallback, Bluetooth-safe capture routing, generated 48 kHz stereo → 24 kHz mono conversion, Accessibility insertion, insertion adapters, shortcut state, capsule placement, SQLite migration/FTS/retention/encryption, diagnostics, history usage, and the complete fake pipeline.
+- `make test-fast`: 106 deterministic unit, integration and protocol-contract tests pass with two intentionally gated live-microphone checks skipped and no failures. Coverage includes state transitions, explicit processing-stage presentation, stable empty-capture geometry, capped multi-line glass rounding, audio drain ordering, truncated-final reconciliation, out-of-order provider events, Realtime preview and authoritative-final model placement, reconnect schedule, retry timing, semantic fallback, Bluetooth-safe capture routing, generated 48 kHz stereo → 24 kHz mono conversion, Accessibility insertion, insertion adapters, shortcut state, capsule placement, SQLite migration/FTS/retention/encryption, diagnostics, history usage, and the complete fake pipeline.
 - `make test-live`: the authorized Cadence test host captures the real selected microphone and produces 24 kHz mono PCM; OpenAI Responses returns HTTP 200 from `gpt-5.6-luna`; OpenAI Realtime accepts synthetic 24 kHz PCM and returns a completed `gpt-realtime-whisper` preview; the Audio API returns the authoritative `gpt-4o-transcribe` final.
 - `make build`: passes with Swift 6 strict concurrency and warnings as errors.
 - `make package`: builds and Developer ID-signs Release, verifies both arm64 and x86_64 slices, and creates `build/Cadence-0.1.1.dmg`.
