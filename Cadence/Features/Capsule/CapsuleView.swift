@@ -7,11 +7,13 @@ struct CapsuleView: View {
     var body: some View {
         VStack(spacing: 4) {
             HStack(spacing: CapsuleOverlayLayout.headerSpacing) {
-                PipelineStatusView(
-                    text: CapsulePresentation.stageText(for: model.dictationState),
-                    showsProgress: model.dictationState.isProcessing
-                )
-                Spacer(minLength: CapsuleOverlayLayout.headerSpacing)
+                if let stageText {
+                    PipelineStatusView(
+                        text: stageText,
+                        showsProgress: model.dictationState.isProcessing
+                    )
+                    .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .trailing)))
+                }
                 Label(model.microphoneDisplayName, systemImage: "mic.fill")
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.white)
@@ -19,8 +21,8 @@ struct CapsuleView: View {
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
             }
-            .padding(.horizontal, CapsuleContentLayout.horizontalPadding)
             .frame(height: CapsuleOverlayLayout.metadataRowHeight)
+            .animation(.smooth(duration: 0.2, extraBounce: 0), value: stageText)
             CapsuleContent(text: displayText) {
                 if model.dictationState.isListening {
                     LiveWaveform(level: model.audioLevel)
@@ -61,6 +63,10 @@ struct CapsuleView: View {
             state: model.dictationState,
             partialTranscript: model.partialTranscript,
             statusMessage: model.statusMessage)
+    }
+
+    private var stageText: String? {
+        CapsulePresentation.stageText(for: model.dictationState)
     }
 
     private var icon: String {
@@ -136,7 +142,7 @@ enum CapsulePresentation {
 }
 
 private struct PipelineStatusView: View {
-    let text: String?
+    let text: String
     let showsProgress: Bool
 
     var body: some View {
@@ -150,16 +156,13 @@ private struct PipelineStatusView: View {
                     .fill(CadenceTheme.accent)
                     .frame(width: 5, height: 5)
             }
-            Text(text ?? "")
+            Text(text)
                 .font(.system(size: 10, weight: .semibold))
         }
         .foregroundStyle(.white)
         .shadow(color: .black.opacity(0.95), radius: 2, x: 0, y: 1)
         .fixedSize(horizontal: true, vertical: false)
-        .opacity(text == nil ? 0 : 1)
-        .animation(.easeInOut(duration: 0.16), value: text)
         .accessibilityElement(children: .combine)
-        .accessibilityHidden(text == nil)
     }
 }
 

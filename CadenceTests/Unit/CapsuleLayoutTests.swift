@@ -140,6 +140,15 @@ final class CapsuleLayoutTests: XCTestCase {
         XCTAssertEqual(CapsuleOverlayLayout.headerSpacing, 8)
     }
 
+    func testListeningMetadataOccupiesNoHorizontalSpace() {
+        let id = SessionID()
+
+        XCTAssertNil(
+            CapsulePresentation.stageText(for: .listening(id, startedAt: .now)))
+        XCTAssertNotNil(
+            CapsulePresentation.stageText(for: .transcribing(id)))
+    }
+
     @MainActor
     func testCornerRadiusStaysCappedForMultilineTranscript() {
         let multiline = fittedSize(
