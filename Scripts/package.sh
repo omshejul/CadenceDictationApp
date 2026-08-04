@@ -17,6 +17,8 @@ xcodebuild -project Cadence.xcodeproj -scheme Cadence -configuration Release \
 
 app="DerivedData/Build/Products/Release/Cadence.app"
 executable="${app}/Contents/MacOS/Cadence"
+Scripts/verify-macos-app.sh "${app}"
+
 architectures="$(lipo -archs "$executable")"
 if [[ "$architectures" != *arm64* || "$architectures" != *x86_64* ]]; then
   print -u2 "Release package must contain arm64 and x86_64 architectures."
