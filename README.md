@@ -225,7 +225,6 @@ make test-ui     # signed, permission-independent XCUI checks
 make test-insertion # gated production Accessibility insertion into TextEdit
 make lint        # swift-format lint plus repository safety checks
 make run         # build and launch executable through Scripts/run-dev.sh
-make verify-release # verify the built app is macOS-only and has no background-audio declaration
 make package     # unsigned local .app until release signing is configured
 ```
 

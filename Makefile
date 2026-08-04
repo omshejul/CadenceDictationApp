@@ -1,4 +1,4 @@
-.PHONY: bootstrap build test test-fast test-live test-ui test-insertion performance lint run verify-release package clean
+.PHONY: bootstrap build test test-fast test-live test-ui test-insertion performance lint run package clean
 
 bootstrap:
 	@Scripts/bootstrap.sh
@@ -30,9 +30,6 @@ lint:
 
 run: build
 	@Scripts/run-dev.sh
-
-verify-release:
-	@Scripts/verify-macos-app.sh
 
 package: bootstrap
 	@Scripts/package.sh
