@@ -10,6 +10,11 @@ if ! security find-identity -v -p codesigning | grep -Fq "${signing_identity}"; 
   exit 1
 fi
 
+if ! command -v asc >/dev/null || ! asc auth status >/dev/null 2>&1; then
+  print -u2 "Missing authenticated asc notarization access."
+  exit 1
+fi
+
 xcodebuild -project Cadence.xcodeproj -scheme Cadence -configuration Release \
   -destination 'generic/platform=macOS' -derivedDataPath DerivedData \
   CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="${signing_identity}" \
@@ -35,13 +40,35 @@ version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "${app
 staging="$(mktemp -d /tmp/CadencePackage.XXXXXX)"
 trap 'rm -rf "${staging}"' EXIT
 
-ditto "${app}" "${staging}/Cadence.app"
-ln -s /Applications "${staging}/Applications"
+notary_zip="${staging}/Cadence-${version}-notarization.zip"
+ditto -c -k --keepParent "${app}" "${notary_zip}"
+ASC_UPLOAD_TIMEOUT=30m asc notarization submit \
+  --file "${notary_zip}" \
+  --wait \
+  --timeout 1h \
+  --output table
+xcrun stapler staple "${app}"
+xcrun stapler validate "${app}"
+spctl --assess --type execute --verbose=4 "${app}"
+
+dmg_staging="${staging}/dmg"
+mkdir "${dmg_staging}"
+ditto "${app}" "${dmg_staging}/Cadence.app"
+ln -s /Applications "${dmg_staging}/Applications"
 
 mkdir -p build
 dmg="build/Cadence-${version}.dmg"
-hdiutil create -volname "Cadence" -srcfolder "${staging}" -format UDZO \
+hdiutil create -volname "Cadence" -srcfolder "${dmg_staging}" -format UDZO \
   -imagekey zlib-level=9 -ov "${dmg}"
 codesign --force --sign "${signing_identity}" --timestamp "${dmg}"
+codesign --verify --strict --verbose=2 "${dmg}"
+ASC_UPLOAD_TIMEOUT=10m asc notarization submit \
+  --file "${dmg}" \
+  --wait \
+  --timeout 1h \
+  --output table
+xcrun stapler staple "${dmg}"
+xcrun stapler validate "${dmg}"
+spctl --assess --type open --context context:primary-signature --verbose=4 "${dmg}"
 
-echo "Created signed universal installer ${dmg} (${architectures})"
+echo "Created signed and notarized universal installer ${dmg} (${architectures})"

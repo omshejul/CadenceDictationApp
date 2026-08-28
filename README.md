@@ -225,7 +225,7 @@ make test-ui     # signed, permission-independent XCUI checks
 make test-insertion # gated production Accessibility insertion into TextEdit
 make lint        # swift-format lint plus repository safety checks
 make run         # build and launch executable through Scripts/run-dev.sh
-make package     # unsigned local .app until release signing is configured
+make package     # Developer ID sign, notarize, staple, and verify the release DMG
 ```
 
 Equivalent direct commands:
