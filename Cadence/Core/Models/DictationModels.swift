@@ -66,7 +66,7 @@ enum CleanupMode: String, CaseIterable, Codable, Sendable {
 }
 
 enum TranscriptionDelay: String, CaseIterable, Codable, Sendable {
-    case low, medium, high, xhigh
+    case minimal, low, medium, high, xhigh
 }
 
 struct TranscriptionConfiguration: Equatable, Sendable {

@@ -328,7 +328,7 @@ final class DictationCoordinatorTests: XCTestCase {
         }
     }
 
-    func testHighAccuracyTranscriptionIsVisibleWhileItRuns() async {
+    func testCommittedTranscriptionIsVisibleWhileItRuns() async {
         let transcriber = FinalTranscriptionTranscriber()
         let coordinator = DictationCoordinator(
             audio: FakeAudio(), transcriber: transcriber, cleaner: FakeCleaner(),
@@ -342,7 +342,7 @@ final class DictationCoordinatorTests: XCTestCase {
             try? await Task.sleep(for: .milliseconds(2))
         }
         guard case .transcribing = await coordinator.state else {
-            return XCTFail("Expected visible high-accuracy finalization state")
+            return XCTFail("Expected visible committed-transcription state")
         }
 
         await transcriber.finish(text: "recovered foreground speech")

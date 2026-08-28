@@ -12,11 +12,18 @@ if (!key) {
 const fixtureDirectory = mkdtempSync(join(tmpdir(), "cadence-realtime-"));
 const sourcePath = join(fixtureDirectory, "speech.aiff");
 const pcmPath = join(fixtureDirectory, "speech.pcm");
-const wavePath = join(fixtureDirectory, "speech.wav");
 let socket;
 
 try {
-  execFileSync("say", ["-o", sourcePath, "Cadence live transcription test."], { stdio: "ignore" });
+  execFileSync(
+    "say",
+    [
+      "-o",
+      sourcePath,
+      "Cadence live transcription test. The visible transcript should finish with the word sunflower.",
+    ],
+    { stdio: "ignore" },
+  );
   execFileSync(
     "ffmpeg",
     [
@@ -37,20 +44,67 @@ try {
     ],
     { stdio: "ignore" },
   );
-  execFileSync(
-    "ffmpeg",
-    ["-loglevel", "error", "-y", "-i", sourcePath, "-ac", "1", "-ar", "24000", wavePath],
-    { stdio: "ignore" },
-  );
-
   const audio = readFileSync(pcmPath);
   socket = new WebSocket(
     "wss://api.openai.com/v1/realtime?intent=transcription",
     { headers: { Authorization: `Bearer ${key}` } },
   );
 
-  const transcript = await new Promise((resolve, reject) => {
+  const result = await new Promise((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error("Realtime transcript timed out.")), 30000);
+    let commitStartedAt;
+    let streamedTranscript = "";
+    let sawDeltaBeforeCommit = false;
+    let settled = false;
+    let phase = "live handshake";
+
+    const complete = (transcript, source) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      resolve({
+        transcript,
+        source,
+        sawDeltaBeforeCommit,
+        commitLatencyMilliseconds: performance.now() - commitStartedAt,
+      });
+    };
+
+    const commitAudio = () => {
+      phase = "committed";
+      socket.send(JSON.stringify({ type: "input_audio_buffer.commit" }));
+    };
+
+    const streamAudio = async () => {
+      phase = "streaming";
+      for (let offset = 0; offset < audio.length; offset += 12000) {
+        socket.send(
+          JSON.stringify({
+            type: "input_audio_buffer.append",
+            audio: audio.subarray(offset, offset + 12000).toString("base64"),
+          }),
+        );
+        await new Promise((resume) => setTimeout(resume, 250));
+      }
+      commitStartedAt = performance.now();
+      phase = "commit handshake";
+      socket.send(
+        JSON.stringify({
+          type: "session.update",
+          session: {
+            type: "transcription",
+            audio: {
+              input: {
+                format: { type: "audio/pcm", rate: 24000 },
+                transcription: { model: "gpt-transcribe", languages: ["en"] },
+                noise_reduction: { type: "far_field" },
+                turn_detection: null,
+              },
+            },
+          },
+        }),
+      );
+    };
 
     socket.addEventListener("open", () => {
       socket.send(
@@ -61,7 +115,7 @@ try {
             audio: {
               input: {
                 format: { type: "audio/pcm", rate: 24000 },
-                transcription: { model: "gpt-realtime-whisper", language: "en", delay: "xhigh" },
+                transcription: { model: "gpt-live-transcribe", languages: ["en"], delay: "minimal" },
                 noise_reduction: { type: "far_field" },
                 turn_detection: null,
               },
@@ -69,15 +123,6 @@ try {
           },
         }),
       );
-      for (let offset = 0; offset < audio.length; offset += 12000) {
-        socket.send(
-          JSON.stringify({
-            type: "input_audio_buffer.append",
-            audio: audio.subarray(offset, offset + 12000).toString("base64"),
-          }),
-        );
-      }
-      socket.send(JSON.stringify({ type: "input_audio_buffer.commit" }));
     });
 
     socket.addEventListener("message", (message) => {
@@ -90,9 +135,16 @@ try {
         reject(new Error(`Realtime provider error: ${code}${parameter}.${message}`));
         return;
       }
+      if (event.type === "session.updated") {
+        if (phase === "live handshake") void streamAudio();
+        else if (phase === "commit handshake") commitAudio();
+      }
+      if (event.type === "conversation.item.input_audio_transcription.delta") {
+        streamedTranscript += event.delta ?? "";
+        if (commitStartedAt === undefined) sawDeltaBeforeCommit = true;
+      }
       if (event.type === "conversation.item.input_audio_transcription.completed") {
-        clearTimeout(timeout);
-        resolve(event.transcript ?? "");
+        complete(event.transcript ?? streamedTranscript, "provider final");
       }
     });
     socket.addEventListener("error", () => {
@@ -103,32 +155,23 @@ try {
 
   socket.close();
   socket = undefined;
-  if (!transcript.toLowerCase().includes("cadence")) {
+  if (!result.transcript.toLowerCase().includes("cadence")) {
     throw new Error("Realtime transcript did not preserve the fixture keyword.");
   }
-  process.stdout.write("OpenAI Realtime live smoke passed (synthetic 24 kHz PCM transcript).\n");
-
-  const accuracyBody = new FormData();
-  accuracyBody.append("model", "gpt-4o-transcribe");
-  accuracyBody.append("language", "en");
-  accuracyBody.append("response_format", "json");
-  accuracyBody.append("temperature", "0");
-  accuracyBody.append("file", new Blob([readFileSync(wavePath)], { type: "audio/wav" }), "cadence.wav");
-  const accuracyResponse = await fetch("https://api.openai.com/v1/audio/transcriptions", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${key}` },
-    body: accuracyBody,
-  });
-  const accuracyPayload = await accuracyResponse.json();
-  if (!accuracyResponse.ok) {
+  if (!result.transcript.toLowerCase().includes("sunflower")) {
+    throw new Error("Realtime transcript did not preserve the final spoken word.");
+  }
+  if (!result.sawDeltaBeforeCommit) {
+    throw new Error("Realtime transcript was not visible before commit.");
+  }
+  if (result.commitLatencyMilliseconds > 2500) {
     throw new Error(
-      `High-accuracy audio provider error: ${accuracyResponse.status} ${accuracyPayload.error?.code ?? "unknown"}.`,
+      `Realtime committed transcript exceeded 2500 ms: ${Math.round(result.commitLatencyMilliseconds)} ms.`,
     );
   }
-  if (!String(accuracyPayload.text ?? "").toLowerCase().includes("cadence")) {
-    throw new Error("High-accuracy audio transcript did not preserve the fixture keyword.");
-  }
-  process.stdout.write("OpenAI high-accuracy final transcription live smoke passed.\n");
+  process.stdout.write(
+    `OpenAI Realtime live smoke passed (${Math.round(result.commitLatencyMilliseconds)} ms release-to-final on one connection).\n`,
+  );
 } catch (error) {
   process.stderr.write(`${error.message}\n`);
   process.exitCode = 1;

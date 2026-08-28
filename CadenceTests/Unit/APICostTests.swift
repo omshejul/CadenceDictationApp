@@ -5,11 +5,8 @@ import XCTest
 
 final class APICostTests: XCTestCase {
     func testPricingUsesProviderBillingUnitsWithoutFloatingPointTokenMath() {
-        XCTAssertEqual(OpenAIAPIPricing.realtimeWhisper(seconds: 12), 3_400_000_000)
-        XCTAssertEqual(
-            OpenAIAPIPricing.gpt4oTranscribe(
-                textInputTokens: 2, audioInputTokens: 3, outputTokens: 4),
-            63_000_000)
+        XCTAssertEqual(OpenAIAPIPricing.liveTranscription(seconds: 12), 3_400_000_000)
+        XCTAssertEqual(OpenAIAPIPricing.committedTranscription(seconds: 12), 900_000_000)
         XCTAssertEqual(
             OpenAIAPIPricing.gpt56Luna(
                 inputTokens: 100, cachedInputTokens: 20, outputTokens: 10,
@@ -46,8 +43,11 @@ final class APICostTests: XCTestCase {
         XCTAssertEqual(usage.type, "duration")
         XCTAssertEqual(usage.seconds, 12.5)
         XCTAssertEqual(
-            OpenAIAPIPricing.transcription(model: "gpt-realtime-whisper", usage: usage),
+            OpenAIAPIPricing.transcription(model: "gpt-live-transcribe", usage: usage),
             3_541_666_667)
+        XCTAssertEqual(
+            OpenAIAPIPricing.transcription(model: "gpt-transcribe", usage: usage),
+            937_500_000)
     }
 
     func testResponsesUsageSeparatesCachedInputAtReturnedServiceTier() throws {
@@ -83,7 +83,7 @@ final class APICostTests: XCTestCase {
         let ledger = APICostLedger(suiteName: suite)
 
         await ledger.record(
-            APICostRecord(model: "gpt-realtime-whisper", operation: "live", costPicodollars: 3_400_000_000))
+            APICostRecord(model: "gpt-live-transcribe", operation: "live", costPicodollars: 3_400_000_000))
         await ledger.record(
             APICostRecord(model: "gpt-5.6-luna", operation: "format", costPicodollars: 142_000_000))
 

@@ -37,53 +37,6 @@ final class AudioConversionTests: XCTestCase {
         XCTAssertEqual(preferred?.id, "built-in")
     }
 
-    func testHighAccuracyTranscriberWrapsPCMAs24kHzMonoWave() {
-        let pcm = Data([0x34, 0x12, 0x78, 0x56])
-
-        let wave = OpenAIHighAccuracyTranscriber.waveData(pcm16: pcm)
-
-        XCTAssertEqual(String(data: wave[0..<4], encoding: .ascii), "RIFF")
-        XCTAssertEqual(String(data: wave[8..<12], encoding: .ascii), "WAVE")
-        XCTAssertEqual(Array(wave[22..<24]), [1, 0])
-        XCTAssertEqual(Array(wave[24..<28]), [0xC0, 0x5D, 0, 0])
-        XCTAssertEqual(Array(wave[40..<44]), [4, 0, 0, 0])
-        XCTAssertEqual(Data(wave[44...]), pcm)
-    }
-
-    func testHighAccuracyTranscriberRequestsDeterministicBatchTranscription() throws {
-        let boundary = "test-boundary"
-        let body = OpenAIHighAccuracyTranscriber.multipartBody(
-            wave: Data("wave-data".utf8), language: "en", boundary: boundary)
-        let text = try XCTUnwrap(String(data: body, encoding: .utf8))
-
-        XCTAssertTrue(text.contains("gpt-4o-transcribe"))
-        XCTAssertTrue(text.contains("response_format\"\r\n\r\njson"))
-        XCTAssertTrue(text.contains("temperature\"\r\n\r\n0"))
-        XCTAssertTrue(text.contains("language\"\r\n\r\nen"))
-        XCTAssertFalse(text.contains("chunking_strategy"))
-        XCTAssertTrue(text.contains(OpenAIHighAccuracyTranscriber.englishPrompt))
-        XCTAssertTrue(text.contains("Content-Type: audio/wav"))
-        XCTAssertTrue(text.hasSuffix("--\(boundary)--\r\n"))
-    }
-
-    func testHighAccuracyTranscriberAllowsLanguageAutoDetection() throws {
-        let body = OpenAIHighAccuracyTranscriber.multipartBody(
-            wave: Data(), language: "auto", boundary: "test-boundary")
-        let text = try XCTUnwrap(String(data: body, encoding: .utf8))
-
-        XCTAssertFalse(text.contains("name=\"language\""))
-        XCTAssertTrue(text.contains(OpenAIHighAccuracyTranscriber.autoLanguagePrompt))
-    }
-
-    func testHighAccuracyTranscriberRequestsRomanizedHindi() throws {
-        let body = OpenAIHighAccuracyTranscriber.multipartBody(
-            wave: Data(), language: "hi", boundary: "test-boundary")
-        let text = try XCTUnwrap(String(data: body, encoding: .utf8))
-
-        XCTAssertTrue(text.contains("name=\"prompt\""))
-        XCTAssertTrue(text.contains(OpenAIHighAccuracyTranscriber.romanizedHindiPrompt))
-    }
-
     func testDevanagariTranscriptIsConvertedToLatinLetters() {
         let result = TranscriptScriptPolicy.latinized("यह ठीक है")
 
@@ -163,10 +116,6 @@ final class AudioConversionTests: XCTestCase {
         XCTAssertTrue(evidence.hasSpeechLikeDynamics)
         XCTAssertFalse(TranscriptEvidenceFilter.accepts("hello", evidence: evidence))
         XCTAssertFalse(TranscriptEvidenceFilter.accepts("Context:", evidence: evidence))
-        XCTAssertEqual(
-            TranscriptCompletenessReconciler.reconcile(
-                authoritative: "", preview: "Context:"),
-            "")
     }
 
     func testOrdinaryShortTranscriptIsNotRejectedByNoiseHeuristic() {

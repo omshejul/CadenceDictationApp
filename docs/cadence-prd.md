@@ -4,7 +4,7 @@
 **Working title:** Cadence (final brand TBD)  
 **Platform:** macOS 14.4+  
 **Document owner:** Product / Engineering  
-**Last updated:** 2026-07-20  
+**Last updated:** 2026-08-28
 **Release target:** Polished public beta followed by production GA  
 
 > Cadence is an original, native macOS voice-writing product inspired by the category that Wispr Flow helped establish. It will not copy Wispr's name, proprietary code, artwork, copy, or distinctive branded assets.
@@ -48,11 +48,11 @@ Cadence will compete on trust and reliability rather than feature count alone: n
 
 ### 2.3 OpenAI platform fit
 
-OpenAI's current Realtime transcription API streams transcript deltas as audio arrives. The official guidance identifies `gpt-realtime-whisper` as the low-latency live transcription path and `gpt-4o-transcribe` as the higher-accuracy request-response path, and recommends validating both against representative microphones, accents, noise, domain vocabulary, and languages ([Realtime transcription guide](https://developers.openai.com/api/docs/guides/realtime-transcription)).
+OpenAI's current Realtime transcription API streams transcript deltas as audio arrives and returns a completed transcript when the application commits the audio turn. The official guidance recommends `gpt-live-transcribe` for low-latency microphone transcription and recommends validating it against representative microphones, accents, noise, domain vocabulary, and languages ([Realtime transcription guide](https://developers.openai.com/api/docs/guides/realtime-transcription)).
 
 Cadence will use:
 
-- `gpt-realtime-whisper` for provisional streaming text and `gpt-4o-transcribe` for the authoritative final transcript.
+- `gpt-live-transcribe` for low-latency streaming text, then `gpt-transcribe` for the committed turn on the same Realtime connection. Cadence waits for each session-update acknowledgement before sending audio or committing, avoiding a second upload while preserving the completed final transcript.
 - A configurable low-latency OpenAI text model for semantic-preserving cleanup and transforms.
 - The user's own API key for the first production release (BYOK).
 - A provider abstraction so model names and endpoint details can change without altering product behavior.
@@ -550,9 +550,9 @@ Apple documents `AXUIElement` as the API through which assistive applications co
 ```mermaid
 flowchart LR
     A["Global shortcut"] --> B["Capture microphone audio"]
-    B --> C["OpenAI Realtime preview"]
+    B --> C["OpenAI Realtime transcription"]
     C --> D["Partial transcript UI"]
-    B --> E["OpenAI high-accuracy final"]
+    C --> E["Committed final transcript"]
     E --> F["Dictionary and protected tokens"]
     F --> G["Semantic-preserving cleanup"]
     G --> H["App-aware boundary formatting"]

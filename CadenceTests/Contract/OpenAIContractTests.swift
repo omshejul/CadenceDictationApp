@@ -23,18 +23,17 @@ final class OpenAIContractTests: XCTestCase {
     func testFR003UsesRealtimeTranscriptionIntentAndModelInTheirRequiredPositions() {
         XCTAssertEqual(AppModel.defaultLanguage, "auto")
         XCTAssertEqual(OpenAIRealtimeTranscriber.connectionIntent, "transcription")
-        XCTAssertEqual(OpenAIRealtimeTranscriber.transcriptionModel, "gpt-realtime-whisper")
-        XCTAssertEqual(OpenAIRealtimeTranscriber.finalTranscriptionModel, "gpt-4o-transcribe")
+        XCTAssertEqual(OpenAIRealtimeTranscriber.previewTranscriptionModel, "gpt-live-transcribe")
+        XCTAssertEqual(OpenAIRealtimeTranscriber.finalTranscriptionModel, "gpt-transcribe")
         XCTAssertEqual(OpenAIRealtimeTranscriber.noiseReductionType, "far_field")
-        XCTAssertEqual(OpenAIHighAccuracyTranscriber.model, "gpt-4o-transcribe")
-        XCTAssertEqual(OpenAIHighAccuracyTranscriber.timeout, 10)
-        XCTAssertEqual(DictationCoordinator.transcriptionDelay, .xhigh)
+        XCTAssertEqual(OpenAIRealtimeTranscriber.sessionUpdateTimeout, .seconds(3))
+        XCTAssertEqual(DictationCoordinator.transcriptionDelay, .minimal)
     }
 
-    func testFR003RealtimeSessionDoesNotSendUnsupportedPrompt() throws {
+    func testFR003RealtimeSessionUsesLanguageHintsAndMinimalDelay() throws {
         let data = try OpenAIRealtimeTranscriber.sessionUpdateData(
             configuration: TranscriptionConfiguration(
-                sessionID: SessionID(), language: "en", delay: .xhigh))
+                sessionID: SessionID(), language: "en", delay: .minimal))
         let json = try XCTUnwrap(
             JSONSerialization.jsonObject(with: data) as? [String: Any])
         let session = try XCTUnwrap(json["session"] as? [String: Any])
@@ -42,9 +41,25 @@ final class OpenAIContractTests: XCTestCase {
         let input = try XCTUnwrap(audio["input"] as? [String: Any])
         let transcription = try XCTUnwrap(input["transcription"] as? [String: Any])
 
-        XCTAssertEqual(transcription["language"] as? String, "en")
-        XCTAssertEqual(transcription["delay"] as? String, "xhigh")
+        XCTAssertEqual(transcription["languages"] as? [String], ["en"])
+        XCTAssertEqual(transcription["delay"] as? String, "minimal")
+        XCTAssertNil(transcription["language"])
         XCTAssertNil(transcription["prompt"])
+    }
+
+    func testFR003RealtimeSessionAllowsAutomaticLanguageDetection() throws {
+        let data = try OpenAIRealtimeTranscriber.sessionUpdateData(
+            configuration: TranscriptionConfiguration(
+                sessionID: SessionID(), language: "auto", delay: .minimal))
+        let json = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let session = try XCTUnwrap(json["session"] as? [String: Any])
+        let audio = try XCTUnwrap(session["audio"] as? [String: Any])
+        let input = try XCTUnwrap(audio["input"] as? [String: Any])
+        let transcription = try XCTUnwrap(input["transcription"] as? [String: Any])
+
+        XCTAssertNil(transcription["languages"])
+        XCTAssertNil(transcription["language"])
     }
 
     func testFR003ReconnectUsesRequiredExponentialSchedule() {
@@ -52,6 +67,23 @@ final class OpenAIContractTests: XCTestCase {
             OpenAIRealtimeTranscriber.reconnectDelays,
             [.milliseconds(500), .seconds(1), .seconds(2), .seconds(4)]
         )
+    }
+
+    func testFR003CommittedSessionSwitchesModelWithoutLiveOnlyDelaySetting() throws {
+        let data = try OpenAIRealtimeTranscriber.sessionUpdateData(
+            configuration: TranscriptionConfiguration(
+                sessionID: SessionID(), language: "en", delay: .minimal),
+            model: OpenAIRealtimeTranscriber.finalTranscriptionModel,
+            delay: nil)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let session = try XCTUnwrap(json["session"] as? [String: Any])
+        let audio = try XCTUnwrap(session["audio"] as? [String: Any])
+        let input = try XCTUnwrap(audio["input"] as? [String: Any])
+        let transcription = try XCTUnwrap(input["transcription"] as? [String: Any])
+
+        XCTAssertEqual(transcription["model"] as? String, "gpt-transcribe")
+        XCTAssertEqual(transcription["languages"] as? [String], ["en"])
+        XCTAssertNil(transcription["delay"])
     }
 
     func testFR003ParsesDeltaAndCompletedEventsWithoutDuplication() throws {
@@ -86,6 +118,12 @@ final class OpenAIContractTests: XCTestCase {
         XCTAssertEqual(
             OpenAIRealtimeTranscriber.parseEvent(data, sessionID: id),
             .failed(id, .cancelled))
+    }
+
+    func testFR003RecognizesSessionUpdateAcknowledgement() {
+        XCTAssertEqual(
+            OpenAIRealtimeTranscriber.eventType(Data(#"{"type":"session.updated"}"#.utf8)),
+            "session.updated")
     }
 
     func testFR004ParsesAllResponseOutputTextParts() throws {

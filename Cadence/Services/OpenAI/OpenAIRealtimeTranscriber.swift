@@ -5,13 +5,11 @@ actor OpenAIRealtimeTranscriber: Transcribing {
     private let continuation: AsyncThrowingStream<TranscriptionEvent, Error>.Continuation
     private let credentialStore: any CredentialStoring
     private let urlSession: URLSession
-    private let highAccuracyTranscriber: OpenAIHighAccuracyTranscriber
     private let costRecorder: any APICostRecording
     private var socket: URLSessionWebSocketTask?
     private var connectionTask: Task<Void, Never>?
     private var receiveTask: Task<Void, Never>?
     private var reconnectTask: Task<Void, Never>?
-    private var highAccuracyTask: Task<Void, Never>?
     private var configuration: TranscriptionConfiguration?
     private var didCommit = false
     private var bufferedChunks: [AudioChunk] = []
@@ -20,18 +18,19 @@ actor OpenAIRealtimeTranscriber: Transcribing {
     private var connectionError: CadenceError?
     private var isReconnecting = false
     private var deliveredFinal = false
+    private var sessionUpdateGeneration = 0
+    private var activeTranscriptionModel = OpenAIRealtimeTranscriber.previewTranscriptionModel
     private var realtimeCandidate: (itemID: String, text: String)?
     private var realtimePartialByItem: [String: String] = [:]
-    private var realtimeFinished = false
-    private var highAccuracyFailure: CadenceError?
 
     static let reconnectDelays: [Duration] = [
         .milliseconds(500), .seconds(1), .seconds(2), .seconds(4),
     ]
     static let connectionIntent = "transcription"
-    static let transcriptionModel = "gpt-realtime-whisper"
-    static let finalTranscriptionModel = OpenAIHighAccuracyTranscriber.model
+    static let previewTranscriptionModel = "gpt-live-transcribe"
+    static let finalTranscriptionModel = "gpt-transcribe"
     static let noiseReductionType = "far_field"
+    static let sessionUpdateTimeout: Duration = .seconds(3)
 
     init(
         credentialStore: any CredentialStoring, urlSession: URLSession = .shared,
@@ -40,8 +39,6 @@ actor OpenAIRealtimeTranscriber: Transcribing {
         self.credentialStore = credentialStore
         self.urlSession = urlSession
         self.costRecorder = costRecorder
-        highAccuracyTranscriber = OpenAIHighAccuracyTranscriber(
-            credentialStore: credentialStore, session: urlSession, costRecorder: costRecorder)
         let stream = AsyncThrowingStream<TranscriptionEvent, Error>.makeStream()
         events = stream.stream
         continuation = stream.continuation
@@ -52,12 +49,9 @@ actor OpenAIRealtimeTranscriber: Transcribing {
         self.configuration = configuration
         didCommit = false
         deliveredFinal = false
+        activeTranscriptionModel = Self.previewTranscriptionModel
         realtimeCandidate = nil
         realtimePartialByItem.removeAll(keepingCapacity: true)
-        realtimeFinished = false
-        highAccuracyFailure = nil
-        highAccuracyTask?.cancel()
-        highAccuracyTask = nil
         bufferedChunks.removeAll(keepingCapacity: true)
         sentChunkCount = 0
         isReady = false
@@ -83,11 +77,12 @@ actor OpenAIRealtimeTranscriber: Transcribing {
 
     func commit() async throws {
         guard !didCommit else { return }
+        guard let configuration else { throw CadenceError.offline }
         guard bufferedChunks.contains(where: { !$0.pcm16.isEmpty }) else {
             throw CadenceError.cancelled
         }
         didCommit = true
-        startHighAccuracyTranscription()
+        continuation.yield(.finalTranscriptionStarted(configuration.sessionID))
 
         guard connectionError == nil, socket != nil, isReady else {
             connectionTask?.cancel()
@@ -96,6 +91,11 @@ actor OpenAIRealtimeTranscriber: Transcribing {
             return
         }
         do {
+            let generation = sessionUpdateGeneration
+            try await sendSessionUpdate(
+                configuration, model: Self.finalTranscriptionModel, delay: nil)
+            try await waitForSessionUpdate(after: generation)
+            activeTranscriptionModel = Self.finalTranscriptionModel
             try await send(EventType(type: "input_audio_buffer.commit"))
         } catch {
             recordRealtimeFailure(.offline)
@@ -109,8 +109,6 @@ actor OpenAIRealtimeTranscriber: Transcribing {
         receiveTask = nil
         reconnectTask?.cancel()
         reconnectTask = nil
-        highAccuracyTask?.cancel()
-        highAccuracyTask = nil
         socket?.cancel(with: .normalClosure, reason: nil)
         socket = nil
         configuration = nil
@@ -121,10 +119,10 @@ actor OpenAIRealtimeTranscriber: Transcribing {
         connectionError = nil
         isReconnecting = false
         deliveredFinal = false
+        sessionUpdateGeneration = 0
+        activeTranscriptionModel = Self.previewTranscriptionModel
         realtimeCandidate = nil
         realtimePartialByItem.removeAll(keepingCapacity: false)
-        realtimeFinished = false
-        highAccuracyFailure = nil
     }
 
     private func openInitialConnection(_ configuration: TranscriptionConfiguration) async {
@@ -158,8 +156,15 @@ actor OpenAIRealtimeTranscriber: Transcribing {
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         let socket = urlSession.webSocketTask(with: request)
         self.socket = socket
+        isReady = false
+        connectionError = nil
         socket.resume()
-        try await sendSessionUpdate(configuration)
+        receiveTask?.cancel()
+        receiveTask = Task { [weak self] in await self?.receiveLoop() }
+        let generation = sessionUpdateGeneration
+        try await sendSessionUpdate(
+            configuration, model: Self.previewTranscriptionModel, delay: configuration.delay)
+        try await waitForSessionUpdate(after: generation)
         if replayAudio {
             sentChunkCount = 0
         }
@@ -167,7 +172,6 @@ actor OpenAIRealtimeTranscriber: Transcribing {
         isReady = true
         connectionError = nil
         continuation.yield(.connected(configuration.sessionID))
-        receiveTask = Task { [weak self] in await self?.receiveLoop() }
     }
 
     private func flushBufferedAudio() async throws {
@@ -179,11 +183,25 @@ actor OpenAIRealtimeTranscriber: Transcribing {
         }
     }
 
-    private func sendSessionUpdate(_ configuration: TranscriptionConfiguration) async throws {
-        try await sendEncoded(Self.sessionUpdateData(configuration: configuration))
+    private func sendSessionUpdate(
+        _ configuration: TranscriptionConfiguration, model: String,
+        delay: TranscriptionDelay?
+    ) async throws {
+        try await sendEncoded(
+            Self.sessionUpdateData(configuration: configuration, model: model, delay: delay))
     }
 
     static func sessionUpdateData(configuration: TranscriptionConfiguration) throws -> Data {
+        try sessionUpdateData(
+            configuration: configuration,
+            model: Self.previewTranscriptionModel,
+            delay: configuration.delay)
+    }
+
+    static func sessionUpdateData(
+        configuration: TranscriptionConfiguration, model: String,
+        delay: TranscriptionDelay?
+    ) throws -> Data {
         let update = SessionUpdate(
             type: "session.update",
             session: .init(
@@ -192,9 +210,9 @@ actor OpenAIRealtimeTranscriber: Transcribing {
                     input: .init(
                         format: .init(type: "audio/pcm", rate: 24_000),
                         transcription: .init(
-                            model: Self.transcriptionModel,
-                            language: configuration.language == "auto" ? nil : configuration.language,
-                            delay: configuration.delay.rawValue
+                            model: model,
+                            languages: configuration.language == "auto" ? nil : [configuration.language],
+                            delay: delay?.rawValue
                         ),
                         noiseReduction: .init(type: Self.noiseReductionType),
                         turnDetection: nil
@@ -203,6 +221,17 @@ actor OpenAIRealtimeTranscriber: Transcribing {
             )
         )
         return try JSONEncoder().encode(update)
+    }
+
+    private func waitForSessionUpdate(after generation: Int) async throws {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: Self.sessionUpdateTimeout)
+        while clock.now < deadline {
+            if sessionUpdateGeneration > generation { return }
+            if let connectionError { throw connectionError }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        throw CadenceError.transcriptionFailed(code: "SESSION-UPDATE-TIMEOUT")
     }
 
     private func send<T: Encodable>(_ value: T) async throws {
@@ -219,7 +248,8 @@ actor OpenAIRealtimeTranscriber: Transcribing {
     }
 
     private func receiveLoop() async {
-        guard let socket, let sessionID = configuration?.sessionID else { return }
+        guard let socket, let configuration else { return }
+        let sessionID = configuration.sessionID
         do {
             while !Task.isCancelled {
                 let message = try await socket.receive()
@@ -229,25 +259,29 @@ actor OpenAIRealtimeTranscriber: Transcribing {
                 case .data(let value): data = value
                 @unknown default: continue
                 }
+                if Self.eventType(data) == "session.updated" {
+                    sessionUpdateGeneration += 1
+                    continue
+                }
                 if let usage = Self.parseUsage(data),
                     let cost = OpenAIAPIPricing.transcription(
-                        model: Self.transcriptionModel, usage: usage)
+                        model: activeTranscriptionModel, usage: usage)
                 {
                     await costRecorder.record(
                         APICostRecord(
-                            model: Self.transcriptionModel, operation: "live transcription",
+                            model: activeTranscriptionModel, operation: "transcription",
                             costPicodollars: cost))
                 }
                 if let event = Self.parseEvent(data, sessionID: sessionID) {
                     switch event {
                     case .final(_, let itemID, let text):
                         guard !deliveredFinal else { continue }
-                        realtimeFinished = true
                         let normalized = TranscriptionLanguagePolicy.normalize(text)
-                        if !normalized.isEmpty {
-                            realtimeCandidate = (itemID, normalized)
-                        }
-                        deliverRealtimeCandidateIfAccuracyFailed()
+                        let finalText = normalized.isEmpty ? realtimeCandidate?.text ?? "" : normalized
+                        deliverFinal(
+                            configuration: configuration,
+                            itemID: itemID,
+                            text: finalText)
                     case .partial(_, let itemID, let text):
                         updateRealtimeCandidate(itemID: itemID, delta: text)
                         continuation.yield(event)
@@ -270,55 +304,19 @@ actor OpenAIRealtimeTranscriber: Transcribing {
         }
     }
 
-    private func startHighAccuracyTranscription() {
-        guard highAccuracyTask == nil, !deliveredFinal, didCommit, let configuration else { return }
-        let chunks = bufferedChunks
-        continuation.yield(.finalTranscriptionStarted(configuration.sessionID))
-        highAccuracyTask = Task { [weak self] in
-            await self?.runHighAccuracyTranscription(chunks: chunks, configuration: configuration)
-        }
-    }
-
-    private func runHighAccuracyTranscription(
-        chunks: [AudioChunk], configuration: TranscriptionConfiguration
-    ) async {
-        do {
-            let text = try await highAccuracyTranscriber.transcribe(
-                chunks: chunks, language: configuration.language)
-            guard
-                !Task.isCancelled, !deliveredFinal,
-                self.configuration?.sessionID == configuration.sessionID
-            else { return }
-            let reconciled = TranscriptCompletenessReconciler.reconcile(
-                authoritative: text, preview: realtimeCandidate?.text ?? "")
-            deliverFinal(
-                configuration: configuration,
-                itemID: realtimeCandidate?.itemID ?? "high-accuracy-final",
-                text: reconciled)
-        } catch let error as CadenceError {
-            highAccuracyFailed(error, configuration: configuration)
-        } catch {
-            highAccuracyFailed(.providerUnavailable, configuration: configuration)
-        }
-    }
-
-    private func highAccuracyFailed(
-        _ error: CadenceError, configuration: TranscriptionConfiguration
-    ) {
-        guard
-            !Task.isCancelled, !deliveredFinal,
-            self.configuration?.sessionID == configuration.sessionID
-        else { return }
-        highAccuracyTask = nil
-        highAccuracyFailure = error
-        deliverRealtimeCandidateIfAccuracyFailed()
-    }
-
     private func recordRealtimeFailure(_ error: CadenceError) {
-        realtimeFinished = true
         connectionError = error
         isReady = false
-        deliverRealtimeCandidateIfAccuracyFailed()
+        guard !deliveredFinal, let configuration else { return }
+        if didCommit, let realtimeCandidate {
+            deliverFinal(
+                configuration: configuration,
+                itemID: realtimeCandidate.itemID,
+                text: realtimeCandidate.text)
+        } else {
+            deliveredFinal = true
+            continuation.yield(.failed(configuration.sessionID, error))
+        }
     }
 
     private func updateRealtimeCandidate(itemID: String, delta: String) {
@@ -326,21 +324,6 @@ actor OpenAIRealtimeTranscriber: Transcribing {
         let normalized = TranscriptionLanguagePolicy.normalize(realtimePartialByItem[itemID] ?? "")
         if !normalized.isEmpty {
             realtimeCandidate = (itemID, normalized)
-        }
-    }
-
-    private func deliverRealtimeCandidateIfAccuracyFailed() {
-        guard
-            !deliveredFinal, realtimeFinished, let error = highAccuracyFailure,
-            let configuration
-        else { return }
-        if let realtimeCandidate {
-            deliverFinal(
-                configuration: configuration, itemID: realtimeCandidate.itemID,
-                text: realtimeCandidate.text)
-        } else {
-            deliveredFinal = true
-            continuation.yield(.failed(configuration.sessionID, error))
         }
     }
 
@@ -354,7 +337,6 @@ actor OpenAIRealtimeTranscriber: Transcribing {
         let evidence = AudioSignalEvidence.analyze(pcm16: pcm)
         let validatedText = TranscriptEvidenceFilter.accepts(text, evidence: evidence) ? text : ""
         deliveredFinal = true
-        highAccuracyTask = nil
         continuation.yield(.final(configuration.sessionID, itemID: itemID, text: validatedText))
     }
 
@@ -411,6 +393,10 @@ actor OpenAIRealtimeTranscriber: Transcribing {
     static func parseUsage(_ data: Data) -> OpenAITranscriptionUsage? {
         try? JSONDecoder().decode(EventEnvelope.self, from: data).usage
     }
+
+    static func eventType(_ data: Data) -> String? {
+        try? JSONDecoder().decode(EventEnvelope.self, from: data).type
+    }
 }
 
 private struct EventEnvelope: Decodable {
@@ -448,8 +434,8 @@ private struct SessionUpdate: Encodable {
                 }
                 struct Transcription: Encodable {
                     let model: String
-                    let language: String?
-                    let delay: String
+                    let languages: [String]?
+                    let delay: String?
                 }
                 struct NoiseReduction: Encodable {
                     let type: String

@@ -26,7 +26,7 @@ final class AudioCaptureLiveTests: XCTestCase {
 
             try await service.start(sessionID: sessionID, deviceID: nil)
             await fulfillment(of: [received], timeout: 5)
-            await service.stop()
+            _ = await service.stop()
             chunkTask.cancel()
 
             guard let chunk = await box.value else { return }
@@ -61,7 +61,7 @@ final class AudioCaptureLiveTests: XCTestCase {
                     try await Task.sleep(for: .milliseconds(20))
                 }
                 let received = await receivedSession.contains(sessionID)
-                await service.stop()
+                _ = await service.stop()
                 XCTAssertTrue(received, "No microphone chunk for session \(sessionNumber)")
             }
             chunkTask.cancel()

@@ -58,7 +58,7 @@ At the start of every task:
 | App form | Menu-bar app with an optional Hub window and non-activating floating capsule |
 | Bundle identifier | `com.omshejul.cadence` |
 | Scheme/target | `Cadence` |
-| Transcription | `gpt-realtime-whisper` preview plus `gpt-4o-transcribe` authoritative final |
+| Transcription | `gpt-live-transcribe` preview plus `gpt-transcribe` committed final on one Realtime connection |
 | Cleanup/transforms | OpenAI Responses API using `gpt-5.6-luna`, reasoning effort `low` |
 | API credentials | Developer key from `.zshenv`; every app user pastes their own key into Keychain |
 | Data storage | Local SQLite and files; no Cadence cloud sync |
@@ -78,7 +78,7 @@ The first shippable product is not a prototype. It includes:
 - First-run microphone, Accessibility, API-key, shortcut, and practice onboarding.
 - System-wide push-to-talk and hands-free dictation.
 - A bottom-center floating capsule with accessible state feedback and streaming partial text.
-- OpenAI streaming preview, high-accuracy final transcription, semantic-preserving cleanup, and literal fallback.
+- OpenAI streaming preview and committed final transcription, semantic-preserving cleanup, and literal fallback.
 - App-aware boundary formatting with strict context limits and secure-field blocking.
 - Accessibility insertion, clipboard-paste fallback, focus validation, and recovery history.
 - Microphone, language, cleanup, context, privacy, and shortcut settings.
@@ -400,7 +400,7 @@ Official references:
 
 If these documents change, preserve the product contract and update the provider adapter plus contract tests. Do not leak API details throughout the application.
 
-### 9.1 Streaming preview and high-accuracy final transcription
+### 9.1 Streaming preview and committed final transcription
 
 Use a native `URLSessionWebSocketTask` initialized from a `URLRequest` containing `Authorization: Bearer <user key>`.
 
@@ -409,10 +409,10 @@ Configuration:
 ```text
 WebSocket: wss://api.openai.com/v1/realtime?intent=transcription
 Session type: transcription
-Preview model: gpt-realtime-whisper
-Final model: gpt-4o-transcribe through POST /v1/audio/transcriptions
+Preview model: gpt-live-transcribe
+Committed-final model: gpt-transcribe on the same Realtime connection
 Audio: 24,000 Hz, mono, signed PCM16 little-endian
-Preview delay: xhigh because accuracy is preferred over the earliest provisional delta
+Preview delay: minimal
 Turn detection: null
 Commit: manual when push-to-talk releases or hands-free segment ends
 Chunk duration: 50 ms
@@ -429,9 +429,9 @@ Session update payload:
       "input": {
         "format": { "type": "audio/pcm", "rate": 24000 },
         "transcription": {
-          "model": "gpt-realtime-whisper",
-          "language": "en",
-          "delay": "xhigh"
+          "model": "gpt-live-transcribe",
+          "languages": ["en"],
+          "delay": "minimal"
         },
         "noise_reduction": { "type": "far_field" },
         "turn_detection": null
@@ -453,7 +453,7 @@ Handle at minimum:
 
 Reconcile events by `item_id`; completion order across items is not guaranteed. Partial text is provisional and may be replaced by final text. Never append the final transcript blindly to accumulated deltas.
 
-When push-to-talk releases, immediately send the buffered WAV to `gpt-4o-transcribe` with the explicit language hint, JSON response format, and temperature zero. This higher-accuracy request is the authoritative final transcript. Keep the Realtime completion only as a backup if the final request fails. Do not delay this request waiting for a Realtime result, and do not add a generic instruction-style prompt or automatic chunk normalization without an evaluation-set improvement.
+When push-to-talk releases, update the same Realtime session to `gpt-transcribe`, wait for the server's `session.updated` acknowledgement, then commit the existing audio buffer. Treat its completed event as the authoritative final transcript. Do not upload the recording again through the file transcription endpoint. If the connection fails after commit, preserve and insert the streamed preview when it passes the local audio-evidence checks.
 
 Reconnect only before commit or when no final result exists. Use exponential backoff with jitter at 0.5, 1, 2, and 4 seconds, then surface an actionable failure. A session insert remains idempotent even if the provider repeats an event.
 
@@ -561,7 +561,7 @@ Requirements:
 - Observe device disconnection and either fall back to system default or fail recoverably.
 - Enable system voice processing for noise suppression and foreground-voice capture, with raw capture as a compatibility fallback for unsupported audio devices.
 - Request `far_field` Realtime noise reduction before transcription; do not add a destructive local noise gate or amplify the whole noisy mix.
-- On release, immediately transcribe the buffered WAV with `gpt-4o-transcribe`; prefer it over the Realtime completion and use Realtime only as a failure fallback. Show finalization as an explicit in-progress state and preserve provider failures instead of relabeling them as no speech.
+- On release, switch the existing Realtime session to `gpt-transcribe`, wait for acknowledgement, and commit the already-buffered turn. Show finalization as an explicit in-progress state and preserve provider failures instead of relabeling them as no speech.
 - Do not write audio to disk by default.
 - Stop the engine on cancel, sleep, microphone loss, or key removal.
 - Tests use generated sine/noise/silence buffers, never recorded customer audio.

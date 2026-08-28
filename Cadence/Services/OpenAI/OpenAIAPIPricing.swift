@@ -1,37 +1,35 @@
 import Foundation
 
 enum OpenAIAPIPricing {
-    // Prices captured from OpenAI's standard rate card on 2026-07-21.
+    // Prices captured from OpenAI's standard rate card on 2026-08-28.
     // One picodollar is 10^-12 USD, keeping sub-cent calls additive without floating-point drift.
-    static let realtimeWhisperPicodollarsPerMinute: Int64 = 17_000_000_000
-    static let gpt4oTranscribePicodollarsPerMinute: Int64 = 6_000_000_000
+    static let liveTranscriptionPicodollarsPerMinute: Int64 = 17_000_000_000
+    static let committedTranscriptionPicodollarsPerMinute: Int64 = 4_500_000_000
 
-    static func realtimeWhisper(seconds: Double) -> Int64 {
+    static func liveTranscription(seconds: Double) -> Int64 {
         guard seconds > 0 else { return 0 }
         return Int64(
-            (seconds * Double(realtimeWhisperPicodollarsPerMinute) / 60).rounded())
+            (seconds * Double(liveTranscriptionPicodollarsPerMinute) / 60).rounded())
+    }
+
+    static func committedTranscription(seconds: Double) -> Int64 {
+        guard seconds > 0 else { return 0 }
+        return Int64(
+            (seconds * Double(committedTranscriptionPicodollarsPerMinute) / 60).rounded())
     }
 
     static func transcription(model: String, usage: OpenAITranscriptionUsage) -> Int64? {
         if usage.type == "duration", let seconds = usage.seconds {
-            let rate =
-                model == "gpt-realtime-whisper"
-                ? realtimeWhisperPicodollarsPerMinute : gpt4oTranscribePicodollarsPerMinute
-            return Int64((seconds * Double(rate) / 60).rounded())
+            let rate: Int64
+            switch model {
+            case "gpt-live-transcribe": rate = liveTranscriptionPicodollarsPerMinute
+            case "gpt-transcribe": rate = committedTranscriptionPicodollarsPerMinute
+            default: return nil
+            }
+            return Int64(
+                (seconds * Double(rate) / 60).rounded())
         }
-        guard usage.type == "tokens" else { return nil }
-        return gpt4oTranscribe(
-            textInputTokens: usage.inputTokenDetails?.textTokens ?? 0,
-            audioInputTokens: usage.inputTokenDetails?.audioTokens ?? 0,
-            outputTokens: usage.outputTokens ?? 0)
-    }
-
-    static func gpt4oTranscribe(
-        textInputTokens: Int, audioInputTokens: Int, outputTokens: Int
-    ) -> Int64 {
-        Int64(max(textInputTokens, 0)) * 2_500_000
-            + Int64(max(audioInputTokens, 0)) * 6_000_000
-            + Int64(max(outputTokens, 0)) * 10_000_000
+        return nil
     }
 
     static func gpt56Luna(

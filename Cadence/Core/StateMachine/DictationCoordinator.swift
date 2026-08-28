@@ -2,7 +2,7 @@ import Foundation
 
 actor DictationCoordinator {
     static let commitFinalTimeout: Duration = .seconds(25)
-    static let transcriptionDelay = TranscriptionDelay.xhigh
+    static let transcriptionDelay = TranscriptionDelay.minimal
 
     private let audio: any AudioCapturing
     private let transcriber: any Transcribing
